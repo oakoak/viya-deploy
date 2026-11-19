@@ -1,6 +1,6 @@
 """
 Единая точка входа aml-deploy с подкомандами:
-  build              собрать архив (env+jobs) из git         [dev/CI]
+  build              собрать архив (content_dirs) из git     [dev/CI]
   list               показать распакованные сборки           [сервер]
   switch <name>      переключиться на сборку (+ Viya)         [сервер]
   release <archive>  распаковать, переключить, задеплоить     [сервер]
@@ -33,7 +33,9 @@ def _add_common(p):
     p.add_argument("--custom-config-root", default=None,
                    help="корень custom_config (обычно передаётся лаунчером); по умолчанию текущий каталог")
     p.add_argument("--env-file", default=None,
-                   help="путь к env-файлу aml-deploy (по умолчанию <custom_config>/aml-deploy.env; для локальных API-тестов)")
+                   help="путь к env-файлу (по умолчанию <custom_config>/viya-deploy.env, иначе aml-deploy.env)")
+    p.add_argument("--insecure", action="store_true",
+                   help="НЕ проверять TLS-сертификат Viya (небезопасно; лучше VIYA_CA_BUNDLE в env-файле)")
 
 
 def build_parser():
@@ -42,10 +44,11 @@ def build_parser():
     _add_common(p)
     sub = p.add_subparsers(dest="command", required=True)
 
-    pb = sub.add_parser("build", help="собрать архив (env+jobs) из git")
+    pb = sub.add_parser("build", help="собрать архив (content_dirs из deploy.yaml) из git")
     pb.add_argument("-n", "--name", default=None, help="имя сборки (по умолчанию — имя git-ветки)")
     pb.add_argument("-r", "--ref", default="HEAD", help="git-ref (по умолчанию HEAD)")
-    pb.add_argument("-o", "--out", default=None, help="каталог для архива (по умолчанию deploy/dist)")
+    pb.add_argument("-o", "--out", default=None,
+                    help="каталог для архива (по умолчанию <repo>/<dist_dir> из deploy.yaml, дефолт dist)")
 
     sub.add_parser("list", help="показать распакованные сборки и активную")
 
@@ -70,11 +73,11 @@ def build_parser():
 
 
 def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
-              config_path=None, schema_path=None):
+              config_path=None, schema_path=None, build_dir=None):
     from amldeploy.viya import deploy as viya_deploy
     kwargs = {}
-    if config_path:  # иначе deploy.run берёт конфиг активной сборки (custom_config/current/jobs)
-        kwargs = {"config_path": config_path, "schema_path": schema_path}
+    if build_dir:  # иначе deploy.run берёт сборку custom_config/current и её deploy.yaml
+        kwargs = {"config_path": config_path, "schema_path": schema_path, "build_dir": build_dir}
     report = viya_deploy.run(
         settings, dry_run=dry_run, allow_delete=allow_delete, allow_delete_orphans=allow_delete_orphans,
         **kwargs
@@ -84,7 +87,7 @@ def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    settings = resolve_settings(args.custom_config_root, args.env_file)
+    settings = resolve_settings(args.custom_config_root, args.env_file, insecure=args.insecure)
 
     if args.command == "build":
         build_mod.run_build(_find_repo_root(), args.name, args.ref, args.out, settings=settings)
@@ -99,20 +102,22 @@ def main(argv=None):
         if args.no_viya:
             return 0
         if args.dry_run:
-            # симлинк не переключён — смотрим конфиг целевой сборки, а не текущей
-            jobs_dir = os.path.join(settings.build_root, args.name, "jobs")
+            # симлинк не переключён — смотрим целевую сборку (её deploy.yaml и конфиг), а не текущую
+            from amldeploy import project_config
+            build_dir = os.path.join(settings.build_root, args.name)
+            project = project_config.load_from_dir(build_dir)
             return _run_viya(settings, dry_run=True,
-                             config_path=os.path.join(jobs_dir, "config.yaml"),
-                             schema_path=os.path.join(jobs_dir, "config.schema.yaml"))
+                             config_path=project.config_path(build_dir),
+                             schema_path=project.schema_path(build_dir), build_dir=build_dir)
         return _run_viya(settings)
 
     if args.command == "release":
         if args.dry_run:
             viya_step = None
             if not args.no_viya:
-                def viya_step(config_path, schema_path):
-                    return _run_viya(settings, dry_run=True,
-                                     config_path=config_path, schema_path=schema_path)
+                def viya_step(config_path, schema_path, build_dir):
+                    return _run_viya(settings, dry_run=True, config_path=config_path,
+                                     schema_path=schema_path, build_dir=build_dir)
             _name, rc = release_mod.dry_run_archive(settings, args.archive, viya_step=viya_step)
             return rc
         release_mod.deploy_archive(settings, args.archive)

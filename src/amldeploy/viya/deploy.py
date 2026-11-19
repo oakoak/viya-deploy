@@ -13,11 +13,12 @@ OAuth-токена; всё, что было бы изменено/удалено
 Отчёт dry-run пишется в <report_prefix>.dry-run.{json,txt}, чтобы не затирать отчёт последнего
 реального деплоя (<report_prefix>.{json,txt}).
 
-Клиент Viya создаётся здесь (ленивая инициализация): реквизиты читаются из settings.env_file_path (aml-deploy.env).
+Клиент Viya создаётся здесь (ленивая инициализация): реквизиты читаются из settings.env_file_path (viya-deploy.env / aml-deploy.env).
 Возвращает Report; решение о коде возврата принимает вызывающий (cli).
 """
 import requests
 
+from amldeploy import project_config
 from amldeploy.env_file import load_env
 from amldeploy.viya import cleanup, job_definitions, job_requests, orphans, scheduler
 from amldeploy.viya.client import ViyaClient
@@ -26,19 +27,21 @@ from amldeploy.viya.folders import resolve_folder_path
 from amldeploy.viya.reporting import Report
 
 
-def _reconcile_schedule(client, folder_name, job, job_definition_uri, all_scheduler_jobs, dry_run, log):
+def _reconcile_schedule(client, folder_name, job, job_definition_uri, all_scheduler_jobs, dry_run, log,
+                        managed_by=job_requests.MANAGED_BY):
     job_key = job_requests.build_job_key(folder_name, job["name"])
     name = job["name"]
 
     if "schedule" in job:
-        req, changed = job_requests.ensure(client, name, job_definition_uri, job_key, dry_run=dry_run, log=log)
+        req, changed = job_requests.ensure(client, name, job_definition_uri, job_key, dry_run=dry_run, log=log,
+                                           managed_by=managed_by)
         if dry_run and changed:
             # jobRequest будет создан/пересоздан -> у нового id расписания ещё нет, оно будет создано
             log(f"[dry-run] '{name}': расписание будет создано (вместе с jobRequest)")
             return "would_create"
         return scheduler.ensure(client, name, req["id"], job["schedule"], all_scheduler_jobs, dry_run=dry_run, log=log)[1]
 
-    existing_req = job_requests.find_managed_by_key(client, job_key)
+    existing_req = job_requests.find_managed_by_key(client, job_key, managed_by)
     if existing_req is None:
         return None
     removed = scheduler.unschedule(client, existing_req["id"], all_scheduler_jobs, dry_run=dry_run, log=log)
@@ -50,9 +53,10 @@ def _reconcile_schedule(client, folder_name, job, job_definition_uri, all_schedu
     return "removed" if removed else None
 
 
-def _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_run, log):
+def _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_run, log,
+                            managed_by=job_requests.MANAGED_BY):
     job_key = job_requests.build_job_key(folder_name, job["name"])
-    existing_req = job_requests.find_managed_by_key(client, job_key)
+    existing_req = job_requests.find_managed_by_key(client, job_key, managed_by)
     if existing_req is None:
         return
     scheduler.unschedule(client, existing_req["id"], all_scheduler_jobs, dry_run=dry_run, log=log)
@@ -63,18 +67,26 @@ def _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_ru
 
 
 def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
-        config_path=None, schema_path=None, report_prefix=None, verify=False, log=print):
-    config_path = config_path or settings.jobs_config_path
-    schema_path = schema_path or settings.jobs_schema_path
+        config_path=None, schema_path=None, report_prefix=None, insecure=False, log=print,
+        build_dir=None):
+    # проектный конфиг (deploy.yaml) — из каталога сборки: current/ или целевая/распакованная
+    # сборка при switch/release --dry-run. Нет файла — legacy-дефолты v2.
+    build_dir = build_dir or settings.current_link
+    project = project_config.load_from_dir(build_dir)
+    managed_by = project.managed_by
+    config_path = config_path or project.config_path(build_dir)
+    schema_path = schema_path or project.schema_path(build_dir)
     report_prefix = report_prefix or settings.report_prefix
     if dry_run:
         report_prefix = f"{report_prefix}.dry-run"
 
-    config = load_and_validate(config_path, schema_path)
-    log(f"[config] '{config_path}' загружен и провалидирован")
+    config = load_and_validate(config_path, schema_path, default_timezone=project.default_timezone)
+    log(f"[config] '{config_path}' загружен и провалидирован"
+        + (f" (проект '{project.project}')" if project.project else ""))
 
     env = load_env(settings.env_file_path)
-    client = ViyaClient.from_env(env, verify=verify)
+    insecure = insecure or getattr(settings, "insecure", False)
+    client = ViyaClient.from_env(env, insecure=insecure, log=log)
     log("[auth] токен получен")
 
     root_folder_path = config["root_folder_path"].rstrip("/")
@@ -114,7 +126,8 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                 all_job_definition_uris.append(result["job_definition_uri"])
 
                 if result["action"] == "updated":
-                    _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_run, log)
+                    _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_run, log,
+                                            managed_by=managed_by)
                     all_scheduler_jobs = scheduler.find_all(client) if not dry_run else all_scheduler_jobs
 
                 schedule_action = None
@@ -127,7 +140,8 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     log(f"[dry-run] '{name}': расписание будет создано (вместе с jobRequest)")
                 elif result["job_definition_uri"] is not None:
                     schedule_action = _reconcile_schedule(
-                        client, folder_name, job, result["job_definition_uri"], all_scheduler_jobs, dry_run, log
+                        client, folder_name, job, result["job_definition_uri"], all_scheduler_jobs, dry_run, log,
+                        managed_by=managed_by,
                     )
                 else:
                     log(f"[schedule] '{name}': пропуск — job definition будет создан только в реальном прогоне")
@@ -161,7 +175,8 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     log(f"[cleanup] удалён лишний объект '{member['name']}'")
 
     log("\n--- Анализ jobRequest/scheduler по всему окружению ---")
-    orphan_report = orphans.analyze(client, expected_job_keys, [u for u in all_job_definition_uris if u])
+    orphan_report = orphans.analyze(client, expected_job_keys, [u for u in all_job_definition_uris if u],
+                                    managed_by=managed_by)
     report.set_orphans(orphan_report)
 
     if allow_delete_orphans and orphan_report["_raw_orphan_requests"]:

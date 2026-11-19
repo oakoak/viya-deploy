@@ -1,0 +1,8 @@
+# Проектный конфиг AML (пример). Значения совпадают с legacy-дефолтами формата v2,
+# поэтому уже созданные в Viya jobRequest и расписания остаются «нашими».
+project: aml
+content_dirs: [env, jobs]
+jobs_config: jobs/config.yaml
+dist_dir: dist
+managed_by: deploy_job
+default_timezone: Europe/Moscow

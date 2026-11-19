@@ -6,9 +6,10 @@
 разворачиватель не прочитает.
 
 Архив: build-<name>.tar.gz, внутри один верхний каталог <name>/, а в нём:
-    <name>/env/...          - каталоги верхнего уровня репозитория, попавшие в сборку
-    <name>/jobs/...
-    <name>/BUILD_INFO       - метаданные сборки (KEY=VALUE)
+    <name>/<content_dir>/... - каталоги верхнего уровня репозитория из deploy.yaml: content_dirs
+                               (без deploy.yaml — legacy env/ и jobs/)
+    <name>/deploy.yaml       - проектный конфиг, если он есть в git-ref
+    <name>/BUILD_INFO        - метаданные сборки (KEY=VALUE)
 """
 import copy
 import io
@@ -18,11 +19,9 @@ import subprocess
 import tarfile
 import tempfile
 
-from amldeploy.version import FORMAT_VERSION, TOOL_VERSION
+from amldeploy import legacy
+from amldeploy.version import FORMAT_VERSION, SUPPORTED_FORMAT_VERSIONS, TOOL_VERSION
 
-# Каталоги верхнего уровня репозитория, попадающие в сборку. Добавление нового каталога сюда
-# автоматически даёт ему симлинк на сервере (release.switch_to_build перебирает всё, что внутри).
-BUILD_CONTENT_DIRS = ["env", "jobs"]
 BUILD_INFO_NAME = "BUILD_INFO"
 # tarfile filters (PEP 706) есть в 3.12+ и бэкпортах 3.8.17+; на сервере 3.8.8 их нет
 _HAS_TAR_FILTERS = hasattr(tarfile, "data_filter")
@@ -50,13 +49,15 @@ def parse_build_info(text):
 
 
 def check_format_version(info):
-    """Сверка версии формата из BUILD_INFO с версией инструмента. Бросает RuntimeError при расхождении."""
+    """FORMAT_VERSION из BUILD_INFO обязана входить в SUPPORTED_FORMAT_VERSIONS инструмента
+    (v2 — старые AML-сборки, нужны для отката). Бросает RuntimeError иначе."""
     got = info.get("FORMAT_VERSION")
-    if str(got) != str(FORMAT_VERSION):
+    if str(got) not in {str(v) for v in SUPPORTED_FORMAT_VERSIONS}:
+        supported = ", ".join(str(v) for v in SUPPORTED_FORMAT_VERSIONS)
         raise RuntimeError(
-            f"Версия формата сборки ({got!r}) не совпадает с версией инструмента ({FORMAT_VERSION}). "
-            f"Разворачивание отменено, диск не тронут. Обновите aml-deploy на сервере "
-            f"или пересоберите архив совместимым инструментом."
+            f"Версия формата сборки FORMAT_VERSION={got!r} не поддерживается инструментом "
+            f"(поддерживаются: {supported}). Разворачивание отменено, диск не тронут. Обновите "
+            f"инструмент на сервере или пересоберите архив совместимым инструментом."
         )
 
 
@@ -67,7 +68,8 @@ def _within(base, target):
 
 
 def git_archive_dirs(git_ref, dirs, repo_root):
-    """tar-байты каталогов dirs из git-ref (git archive) — только закоммиченное, без рабочих правок и мусора."""
+    """tar-байты путей dirs (каталоги и отдельные файлы) из git-ref (git archive) — только
+    закоммиченное, без рабочих правок и мусора."""
     cmd = ["git", "archive", "--format=tar", git_ref, "--", *dirs]
     result = subprocess.run(cmd, cwd=repo_root, check=True, stdout=subprocess.PIPE)
     return result.stdout
@@ -109,9 +111,12 @@ def write_archive(archive_path, build_name, content_root, build_info_text):
     return archive_path
 
 
-def build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root, content_dirs=None):
-    content_dirs = content_dirs or BUILD_CONTENT_DIRS
-    tar_bytes = git_archive_dirs(git_ref, content_dirs, repo_root)
+def build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root, content_dirs=None,
+                   extra_files=()):
+    """content_dirs — каталоги верхнего уровня (из deploy.yaml; по умолчанию legacy env/ и jobs/),
+    extra_files — отдельные файлы корня репозитория (deploy.yaml)."""
+    content_dirs = list(content_dirs or legacy.CONTENT_DIRS)
+    tar_bytes = git_archive_dirs(git_ref, content_dirs + list(extra_files), repo_root)
     tmp = tempfile.mkdtemp()
     try:
         with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as src:

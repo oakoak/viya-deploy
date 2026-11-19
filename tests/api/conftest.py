@@ -1,7 +1,7 @@
 """
 Фикстуры для API-тестов против реального SAS Viya.
 
-Гейт: если нет deploy/tests/aml-deploy.local.env с непустыми реквизитами — все тесты этого каталога
+Гейт: если нет tests/viya-deploy.local.env (или legacy tests/aml-deploy.local.env) с непустыми реквизитами — все тесты этого каталога
 пропускаются (skip), поэтому обычный юнит-прогон и CI остаются зелёными без доступа к Viya.
 
 Безопасность: каждый тест работает в УНИКАЛЬНОЙ scratch-папке /Environment/__aml_deploy_tests_<uid>
@@ -14,19 +14,27 @@ import uuid
 import pytest
 import requests
 
-from amldeploy.env_file import VIYA_KEYS, load_env
+from amldeploy.env_file import load_env, viya_connection
 from amldeploy.viya import folders, job_requests, scheduler
 from amldeploy.viya.client import ViyaClient
 
-LOCAL_ENV = os.path.join(os.path.dirname(__file__), "..", "aml-deploy.local.env")
+_TESTS_DIR = os.path.join(os.path.dirname(__file__), "..")
+# новое имя приоритетно; legacy v2 — если нового файла нет
+LOCAL_ENV_CANDIDATES = (
+    os.path.join(_TESTS_DIR, "viya-deploy.local.env"),
+    os.path.join(_TESTS_DIR, "aml-deploy.local.env"),
+)
 
 
 def _local_env():
-    if not os.path.isfile(LOCAL_ENV):
+    path = next((p for p in LOCAL_ENV_CANDIDATES if os.path.isfile(p)), None)
+    if path is None:
         return None
-    env = load_env(LOCAL_ENV)
-    if any(not env.get(k) for k in VIYA_KEYS):
-        return None
+    env = load_env(path)
+    try:
+        viya_connection(env, path=path, log=lambda *_: None)
+    except (KeyError, ValueError):
+        return None  # реквизиты неполные
     return env
 
 
@@ -34,10 +42,10 @@ def _local_env():
 def viya_client():
     env = _local_env()
     if env is None:
-        pytest.skip("нет deploy/tests/aml-deploy.local.env с реквизитами Viya — API-тесты пропущены")
+        pytest.skip("нет tests/viya-deploy.local.env (или aml-deploy.local.env) с реквизитами Viya — API-тесты пропущены")
     try:
         return ViyaClient.from_env(env)
-    except requests.exceptions.RequestException as e:
+    except (requests.exceptions.RequestException, RuntimeError) as e:
         pytest.skip(f"Viya недоступен ({e}) — API-тесты пропущены")
 
 

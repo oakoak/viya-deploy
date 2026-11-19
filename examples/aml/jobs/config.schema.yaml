@@ -4,7 +4,7 @@ required: [version, root_folder_path, modules]
 additionalProperties: false
 properties:
   version:
-    description: "Версия формата конфига; должна совпадать с FORMAT_VERSION инструмента (проверяется при сборке и деплое)."
+    description: "Версия формата конфига: 2 (legacy AML) или 3; должна входить в SUPPORTED_FORMAT_VERSIONS инструмента (проверяется при сборке и деплое)."
     type: integer
     minimum: 1
   root_folder_path:

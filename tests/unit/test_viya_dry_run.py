@@ -16,10 +16,11 @@ import requests_mock as rm
 
 from amldeploy.settings import resolve_settings
 from amldeploy.viya import deploy as viya_deploy
+from amldeploy.project_config import package_schema_path
 
 HOST = "https://aml3.example.local"
 TOKEN_PATH = "/SASLogon/oauth/token"
-SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.schema.yaml")
+SCHEMA_PATH = package_schema_path()
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
 ENV_TEXT = (

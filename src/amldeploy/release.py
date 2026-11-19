@@ -185,13 +185,14 @@ def dry_run_archive(settings, archive_path, viya_step=None, log=print):
     """release --dry-run: ничего не меняет в custom_config.
 
     Читает архив, проверяет BUILD_INFO/FORMAT_VERSION/имя, распаковывает во ВРЕМЕННЫЙ каталог
-    (удаляется по выходу), валидирует jobs/config.yaml из архива и, если задан viya_step,
-    вызывает viya_step(config_path, schema_path) на конфиге из архива.
-    Возвращает (build_name, код viya_step или 0)."""
+    (удаляется по выходу), валидирует jobs-конфиг из архива (пути и timezone — из deploy.yaml
+    архива) и, если задан viya_step, вызывает viya_step(config_path, schema_path, build_dir) на
+    распакованной сборке. Возвращает (build_name, код viya_step или 0)."""
+    from amldeploy import project_config
     from amldeploy.viya.config.loader import load_and_validate
 
     top, build_name, target, info = _read_archive_header(settings, archive_path)
-    log(f"[dry-run] архив: сборка '{build_name}', FORMAT_VERSION совпадает")
+    log(f"[dry-run] архив: сборка '{build_name}', FORMAT_VERSION={info.get('FORMAT_VERSION')} поддерживается")
     install_name, install_target = _install_name(settings, build_name, target, info)
     if install_name != build_name:
         log(f"[dry-run] {_active_suffix_message(build_name, install_name)}")
@@ -207,14 +208,15 @@ def dry_run_archive(settings, archive_path, viya_step=None, log=print):
         extracted = os.path.join(tmp, top)
         if not os.path.isdir(extracted):
             raise RuntimeError(f"В архиве не найден ожидаемый каталог сборки '{top}'")
-        config_path = os.path.join(extracted, "jobs", "config.yaml")
-        schema_path = os.path.join(extracted, "jobs", "config.schema.yaml")
-        load_and_validate(config_path, schema_path)
-        log("[dry-run] jobs/config.yaml из архива провалидирован (schema + version)")
+        project = project_config.load_from_dir(extracted)
+        config_path = project.config_path(extracted)
+        schema_path = project.schema_path(extracted)
+        load_and_validate(config_path, schema_path, default_timezone=project.default_timezone)
+        log(f"[dry-run] {project.jobs_config} из архива провалидирован (schema + version)")
         log(f"[dry-run] current -> build/{install_name} (не переключено)")
         rc = 0
         if viya_step is not None:
-            rc = viya_step(config_path, schema_path)
+            rc = viya_step(config_path, schema_path, extracted)
         return build_name, rc
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

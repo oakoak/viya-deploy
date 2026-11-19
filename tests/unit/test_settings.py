@@ -6,7 +6,7 @@ from amldeploy.settings import resolve_settings
 def test_default_paths_relative_to_root(tmp_path):
     root = str(tmp_path / "custom_config")
     s = resolve_settings(custom_config_root=root)
-    assert s.env_file_path == os.path.join(s.root, "aml-deploy.env")
+    assert s.env_file_path == os.path.join(s.root, "viya-deploy.env")
     assert s.build_root == os.path.join(s.root, "build")
     # env/ и jobs/ читаются через единый симлинк current -> build/<name>
     assert s.current_link == os.path.join(s.root, "current")

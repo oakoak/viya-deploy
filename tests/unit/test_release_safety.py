@@ -15,7 +15,9 @@ from amldeploy import archive, build, cli, names, release
 from amldeploy.settings import resolve_settings
 from amldeploy.version import FORMAT_VERSION
 
-_REPO_SCHEMA = os.path.join(os.path.dirname(__file__), "..", "..", "config.schema.yaml")
+from amldeploy.project_config import package_schema_path
+
+_REPO_SCHEMA = package_schema_path()
 
 VALID_CONFIG = f"""\
 version: {FORMAT_VERSION}
@@ -154,6 +156,9 @@ def test_build_explicit_name_slash_replaced_then_valid(monkeypatch, tmp_path):
 
     monkeypatch.setattr(build, "_git", lambda args, repo_root: "deadbeef")
     monkeypatch.setattr(build, "_validate_config", lambda *a, **k: None)
+    monkeypatch.setattr(build, "_check_content_dirs", lambda *a, **k: None)
+    monkeypatch.setattr(build.project_config, "load_from_git",
+                        lambda *a, **k: build.project_config.ProjectConfig())
     monkeypatch.setattr(archive, "build_from_git", fake_build_from_git)
     build.run_build(str(tmp_path), build_name="feature/x", log=_quiet)
     assert calls["name"] == "feature_x"
@@ -366,7 +371,8 @@ def test_release_dry_run_does_not_touch_disk(tmp_path):
     arch = _make_archive(tmp_path, "b2", marker="new")
     seen = {}
 
-    def viya_step(config_path, schema_path):
+    def viya_step(config_path, schema_path, build_dir):
+        seen["build_dir"] = build_dir
         seen["config"] = config_path
         seen["schema"] = schema_path
         seen["text"] = _read(config_path)

@@ -1,14 +1,17 @@
 """
 Загрузка и валидация jobs/config.yaml.
 
-Структура и обязательные поля описаны декларативно в config.schema.yaml (JSON Schema). Здесь —
-только то, что JSON Schema плохо выражает (проверка version против FORMAT_VERSION инструмента,
-уникальность имён в модуле, валидация timezone) и подстановка констант, которые в 99% случаев
-не нужно писать руками (job.type, parameters[].version).
+Структура и обязательные поля описаны декларативно в config.schema.yaml (JSON Schema; по
+умолчанию — схема из пакета, см. project_config). Здесь — только то, что JSON Schema плохо
+выражает (version из SUPPORTED_FORMAT_VERSIONS, уникальность имён в модуле, валидация timezone)
+и подстановка констант, которые в 99% случаев не нужно писать руками (job.type,
+parameters[].version, schedule.timezone).
 
-Проверка version == FORMAT_VERSION — это реализация принципа «версия конфига/схемы привязана к
-версии сборщика»: config.yaml несёт version, инструмент несёт FORMAT_VERSION, и они обязаны
-совпадать. Проверяется и при сборке (build, до упаковки), и при деплое (deploy).
+version конфига обязана входить в SUPPORTED_FORMAT_VERSIONS инструмента. Проверяется и при сборке
+(build, до упаковки), и при деплое (deploy).
+
+timezone расписания без явного timezone: default_timezone проекта (deploy.yaml) -> для version 2
+legacy-дефолт (legacy.DEFAULT_TIMEZONE_V2) -> для version 3 ошибка валидации (до запросов в Viya).
 
 zoneinfo доступен с Python 3.9. На сервере 3.8.8 его может не быть (и backports не установлен) —
 тогда валидация timezone деградирует до best-effort (строгая на dev/CI 3.9+, мягкая на 3.8).
@@ -16,21 +19,12 @@ zoneinfo доступен с Python 3.9. На сервере 3.8.8 его мож
 import jsonschema
 import yaml
 
-from amldeploy.version import FORMAT_VERSION
+from amldeploy import legacy
+from amldeploy.project_config import _available_timezones
+from amldeploy.version import FORMAT_VERSION, SUPPORTED_FORMAT_VERSIONS
 
 DEFAULT_JOB_TYPE = "Compute"
 DEFAULT_PARAMETER_VERSION = 1
-
-try:  # 3.9+
-    import zoneinfo as _zoneinfo
-    _available_timezones = _zoneinfo.available_timezones
-except ImportError:  # pragma: no cover - зависит от версии python
-    try:
-        from backports import zoneinfo as _zoneinfo
-        _available_timezones = _zoneinfo.available_timezones
-    except ImportError:
-        _available_timezones = None
-
 
 def _load_yaml_text(text):
     return yaml.safe_load(text)
@@ -56,11 +50,34 @@ def _apply_defaults(config):
 
 def _check_version(config):
     version = config.get("version")
-    if version != FORMAT_VERSION:
+    if isinstance(version, bool) or version not in SUPPORTED_FORMAT_VERSIONS:
+        supported = ", ".join(str(v) for v in SUPPORTED_FORMAT_VERSIONS)
         raise RuntimeError(
-            f"jobs/config.yaml: version={version!r} не совпадает с версией инструмента "
-            f"(FORMAT_VERSION={FORMAT_VERSION}). Обновите aml-deploy или приведите config.yaml "
-            f"к поддерживаемой версии."
+            f"jobs-конфиг: version={version!r} не поддерживается инструментом "
+            f"(поддерживаются: {supported}; текущая FORMAT_VERSION={FORMAT_VERSION}). Обновите "
+            f"инструмент или приведите конфиг к поддерживаемой версии."
+        )
+
+
+def _apply_timezones(config, default_timezone):
+    """Проставить timezone расписаниям без него (до запросов в Viya, без тихого сдвига для v3)."""
+    fallback = default_timezone
+    if fallback is None and config.get("version") == legacy.FORMAT_VERSION_V2:
+        fallback = legacy.DEFAULT_TIMEZONE_V2
+    missing = []
+    for module in config.get("modules") or []:
+        for job in module.get("jobs") or []:
+            schedule = job.get("schedule")
+            if not schedule or schedule.get("timezone"):
+                continue
+            if fallback is None:
+                missing.append(f"{module.get('folder_name')}/{job.get('name')}")
+            else:
+                schedule["timezone"] = fallback
+    if missing:
+        raise RuntimeError(
+            "Ошибки валидации конфига:\n  - у расписаний нет timezone, а default_timezone в deploy.yaml "
+            "не задан (для version 3 дефолта нет): " + ", ".join(missing)
         )
 
 
@@ -97,19 +114,21 @@ def _validate_against_schema(config, schema):
         raise RuntimeError("Ошибки валидации конфига (schema):\n  - " + "\n  - ".join(formatted))
 
 
-def load_and_validate_text(config_text, schema_text):
+def load_and_validate_text(config_text, schema_text, default_timezone=None):
+    """default_timezone — из проектного конфига (deploy.yaml), None если не задан."""
     config = _load_yaml_text(config_text)
     schema = _load_yaml_text(schema_text)
     _validate_against_schema(config, schema)
     _check_version(config)
     _validate_business_rules(config)
+    _apply_timezones(config, default_timezone)
     _apply_defaults(config)
     return config
 
 
-def load_and_validate(config_path, schema_path):
+def load_and_validate(config_path, schema_path, default_timezone=None):
     with open(config_path, "r", encoding="utf-8") as f:
         config_text = f.read()
     with open(schema_path, "r", encoding="utf-8") as f:
         schema_text = f.read()
-    return load_and_validate_text(config_text, schema_text)
+    return load_and_validate_text(config_text, schema_text, default_timezone=default_timezone)

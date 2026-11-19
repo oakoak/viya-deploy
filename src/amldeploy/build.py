@@ -1,10 +1,12 @@
 """
-Подкоманда build: собирает архив (env/ + jobs/ + BUILD_INFO) из git-ref.
-Выполняется на dev/CI-машине (нужен git). Имя сборки по умолчанию — имя текущей git-ветки
-(слеши -> '_').
+Подкоманда build: собирает архив из git-ref: каталоги content_dirs + deploy.yaml (если есть) +
+BUILD_INFO. Выполняется на dev/CI-машине (нужен git) в корне репозитория контента любого
+проекта (инструмент не обязан лежать в подкаталоге deploy/). Имя сборки по умолчанию — имя
+текущей git-ветки (слеши -> '_').
 
-Проверка config.version == FORMAT_VERSION выполняется ДО упаковки (fail fast) — подключается
-вместе с config-loader; здесь оставлен явный хук _validate_config.
+Всё читается из git-ref, а не из рабочей копии: deploy.yaml, jobs-конфиг и схема. Проверка
+jobs-конфига (схема, version из SUPPORTED_FORMAT_VERSIONS, timezone) выполняется ДО упаковки.
+Архив по умолчанию пишется в <repo>/<dist_dir> (deploy.yaml, дефолт dist); -o переопределяет.
 """
 import datetime
 import os
@@ -12,7 +14,9 @@ import subprocess
 
 from amldeploy import archive
 from amldeploy import audit_log
+from amldeploy import legacy
 from amldeploy import names
+from amldeploy import project_config
 
 
 def _git(args, repo_root):
@@ -39,37 +43,75 @@ def derive_build_name(git_ref, repo_root):
     return build_name
 
 
-def _validate_config(repo_root, git_ref, log):
-    """Проверка jobs/config.yaml из git-ref (schema + бизнес-правила + version == FORMAT_VERSION),
-    ДО упаковки. Валидируется именно то содержимое, что попадёт в архив (из git-ref, не из рабочей
-    копии). Fail fast: если версия конфига не совпадает с версией инструмента — сборка не создаётся."""
-    from amldeploy.viya.config.loader import load_and_validate_text
-    try:
-        config_text = _git(["show", f"{git_ref}:jobs/config.yaml"], repo_root)
-        schema_text = _git(["show", f"{git_ref}:jobs/config.schema.yaml"], repo_root)
-    except subprocess.CalledProcessError as e:
+def _check_content_dirs(repo_root, git_ref, project):
+    """Каждый каталог из content_dirs должен быть каталогом в git-ref — иначе git archive упал бы
+    с невнятной ошибкой pathspec."""
+    problems = []
+    for d in project.content_dirs:
+        kind = project_config.git_path_type(repo_root, git_ref, d)
+        if kind != "tree":
+            problems.append(f"'{d}' ({'нет в git-ref' if kind is None else 'не каталог'})")
+    if problems:
         raise RuntimeError(
-            f"не удалось прочитать jobs/config.yaml или jobs/config.schema.yaml из git-ref '{git_ref}': {e}"
+            f"content_dirs из {project.source}: в '{git_ref}' нет каталогов: {', '.join(problems)}"
         )
-    load_and_validate_text(config_text, schema_text)
-    log("[config] jobs/config.yaml провалидирован (schema + version)")
+
+
+def _schema_text(repo_root, git_ref, project):
+    """Схема jobs-конфига — та же, что потом выберет сервер (ProjectConfig.schema_path):
+    jobs_schema из ref -> legacy jobs/config.schema.yaml, если он есть в ref и упаковывается ->
+    схема из пакета. Возвращает (текст, откуда)."""
+    rel = project.jobs_schema
+    if rel is None and project.legacy_schema_applies() and \
+            project_config.git_path_type(repo_root, git_ref, legacy.JOBS_SCHEMA) == "blob":
+        rel = legacy.JOBS_SCHEMA
+    if rel is None:
+        path = project_config.package_schema_path()
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read(), "схема из пакета"
+    if project_config.git_path_type(repo_root, git_ref, rel) != "blob":
+        raise RuntimeError(f"jobs_schema '{rel}' не найдена в git-ref '{git_ref}'")
+    return project_config.git_show(repo_root, git_ref, rel), f"{git_ref}:{rel}"
+
+
+def _validate_config(repo_root, git_ref, project, log):
+    """Проверка jobs-конфига из git-ref (schema + бизнес-правила + version + timezone) ДО упаковки.
+    Валидируется именно то содержимое, что попадёт в архив (из git-ref, не из рабочей копии)."""
+    from amldeploy.viya.config.loader import load_and_validate_text
+    if project_config.git_path_type(repo_root, git_ref, project.jobs_config) != "blob":
+        raise RuntimeError(f"jobs-конфиг '{project.jobs_config}' не найден в git-ref '{git_ref}'")
+    config_text = project_config.git_show(repo_root, git_ref, project.jobs_config)
+    schema_text, schema_source = _schema_text(repo_root, git_ref, project)
+    load_and_validate_text(config_text, schema_text, default_timezone=project.default_timezone)
+    log(f"[config] {project.jobs_config} провалидирован ({schema_source}; version, timezone)")
 
 
 def run_build(repo_root, build_name=None, git_ref="HEAD", out_dir=None, log=print, settings=None):
-    out_dir = out_dir or os.path.join(repo_root, "deploy", "dist")
     if build_name:
         build_name = names.validate_build_name(build_name.replace("/", "_"), source="-n/--name")
     else:
         build_name = derive_build_name(git_ref, repo_root)
 
+    project = project_config.load_from_git(repo_root, git_ref)
+    if project.exists:
+        log(f"[project] {project.source}: проект '{project.project or '-'}', "
+            f"content_dirs={project.content_dirs}, managed_by={project.managed_by}")
+    else:
+        log(f"[project] {project_config.PROJECT_FILE} в '{git_ref}' нет — legacy-дефолты "
+            f"(content_dirs={project.content_dirs})")
+    out_dir = out_dir or os.path.join(repo_root, *project.dist_dir.split("/"))
+
     commit = _git(["rev-parse", git_ref], repo_root)
     date_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    _validate_config(repo_root, git_ref, log)
+    _check_content_dirs(repo_root, git_ref, project)
+    _validate_config(repo_root, git_ref, project, log)
 
     log(f"Сборка '{build_name}' из {git_ref} ({commit})...")
     try:
-        archive_path = archive.build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root)
+        extra = [project_config.PROJECT_FILE] if project.exists else []
+        archive_path = archive.build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root,
+                                              content_dirs=project.content_dirs, extra_files=extra)
         log(f"Готово: {archive_path}")
         log("Перенесите архив на сервер и разверните через: aml-deploy release <archive>")
 

@@ -45,3 +45,17 @@ def test_load_env_roundtrip(tmp_path):
     p = tmp_path / "aml-deploy.env"
     p.write_text("k1=v1\nk2=v2\n", encoding="utf-8")
     assert env_file.load_env(str(p)) == {"k1": "v1", "k2": "v2"}
+
+
+def test_legacy_keys_are_kept_for_v2_env():
+    # legacy v2: старые имена ключей остаются распознаваемыми (см. viya_connection)
+    assert env_file.LEGACY_VIYA_KEYS == (
+        "AML_DEPLOY_VIYA_TENANT", "AML_DEPLOY_VIYA_HOST", "AML_DEPLOY_VIYA_USER", "AML_DEPLOY_VIYA_PASSWORD",
+    )
+
+
+def test_load_env_then_connection_roundtrip(tmp_path):
+    p = tmp_path / "viya-deploy.env"
+    p.write_text("VIYA_URL=https://v.example/\nVIYA_USER=u\nVIYA_PASSWORD=a=b&c\n", encoding="utf-8")
+    conn = env_file.viya_connection(env_file.load_env(str(p)), path=str(p), log=lambda *_: None)
+    assert (conn.url, conn.user, conn.password) == ("https://v.example", "u", "a=b&c")

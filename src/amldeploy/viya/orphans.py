@@ -2,7 +2,7 @@
 Анализ "плоских" коллекций jobRequests/scheduler (у них нет родительской папки, поэтому cleanup.py
 по SAS Content их не видит — здесь отдельная логика):
 
-- our_orphan_requests: наши (managedBy=deploy_job), но jobKey не входит в текущий конфиг ->
+- our_orphan_requests: наши (managedBy = метка проекта), но jobKey не входит в текущий конфиг ->
   кандидаты на удаление (наша ответственность).
 - unmanaged_requests_on_our_definitions: НЕ наши jobRequest, но ссылаются на jobDefinition, которым
   мы управляем ("левый jobRequest на нашем job'е") -> только предупреждение, не трогаем.
@@ -30,16 +30,16 @@ def summarize(item):
     }
 
 
-def find_orphan_managed_requests(client, expected_job_keys):
-    managed = find_all_managed(client)
+def find_orphan_managed_requests(client, expected_job_keys, managed_by=MANAGED_BY):
+    managed = find_all_managed(client, managed_by)
     return [r for r in managed if _prop(r, "jobKey") not in expected_job_keys]
 
 
-def find_unmanaged_on_our_definitions(client, job_definition_uris):
+def find_unmanaged_on_our_definitions(client, job_definition_uris, managed_by=MANAGED_BY):
     unmanaged = []
     for def_uri in job_definition_uris:
         for req in find_all_by_job_definition_uri(client, def_uri):
-            if _prop(req, "managedBy") != MANAGED_BY:
+            if _prop(req, "managedBy") != managed_by:
                 unmanaged.append({**summarize(req), "jobDefinitionUri": def_uri})
     return unmanaged
 
@@ -67,12 +67,12 @@ def find_broken_links(client, all_job_requests=None, all_scheduler_jobs=None):
     return broken_requests, broken_schedulers
 
 
-def analyze(client, expected_job_keys, our_job_definition_uris):
+def analyze(client, expected_job_keys, our_job_definition_uris, managed_by=MANAGED_BY):
     all_job_requests = client.get_all_items("/jobExecution/jobRequests")
     all_scheduler_jobs = client.get_all_items("/scheduler/jobs")
 
-    our_orphan_requests = find_orphan_managed_requests(client, expected_job_keys)
-    unmanaged_on_our_defs = find_unmanaged_on_our_definitions(client, our_job_definition_uris)
+    our_orphan_requests = find_orphan_managed_requests(client, expected_job_keys, managed_by)
+    unmanaged_on_our_defs = find_unmanaged_on_our_definitions(client, our_job_definition_uris, managed_by)
     broken_requests, broken_schedulers = find_broken_links(client, all_job_requests, all_scheduler_jobs)
 
     return {

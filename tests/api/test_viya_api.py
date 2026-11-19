@@ -7,13 +7,14 @@ import os
 
 import pytest
 
+from amldeploy.project_config import package_schema_path
 from amldeploy.settings import resolve_settings
 from amldeploy.viya import deploy as viya_deploy
 from amldeploy.viya import folders, job_definitions, job_requests, scheduler
 
 pytestmark = pytest.mark.api
 
-SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "..", "jobs", "config.schema.yaml")
+SCHEMA_PATH = package_schema_path()
 LOCAL_ENV = os.path.join(os.path.dirname(__file__), "..", "aml-deploy.local.env")
 
 
@@ -53,7 +54,7 @@ def test_schedule_create_match_remove(scratch):
     key = job_requests.build_job_key(scratch["module"], "S1")
     req, _ = job_requests.ensure(c, "S1", res["job_definition_uri"], key, log=_silent)
 
-    sched_cfg = {"type": "daily", "every": 1, "at": "03:00"}
+    sched_cfg = {"type": "daily", "every": 1, "at": "03:00", "timezone": "UTC"}
     scheduler.ensure(c, "S1", req["id"], sched_cfg, scheduler.find_all(c), log=_silent)
     found = scheduler.find_for_job_request(c, req["id"])
     assert found is not None
@@ -66,7 +67,7 @@ def test_schedule_create_match_remove(scratch):
 def test_end_to_end_deploy_idempotent(scratch, tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text(
-        "version: 1\n"
+        "version: 2\n"
         f"root_folder_path: {scratch['root_path']}\n"
         "modules:\n"
         f"  - folder_name: {scratch['module']}\n"

@@ -5,10 +5,11 @@ import pytest
 
 from amldeploy import archive, build
 from amldeploy.version import FORMAT_VERSION
+from amldeploy.project_config import package_schema_path
 
-# Реальная схема из корня репозитория — build валидирует config.yaml именно против неё.
+# Схема из пакета; в тестовом репо она лежит как legacy jobs/config.schema.yaml — build берёт её из ref.
 # Временный git-репо тест строит сам (tmp_path), от раскладки рабочей копии не зависит.
-_REPO_SCHEMA = os.path.join(os.path.dirname(__file__), "..", "..", "config.schema.yaml")
+_REPO_SCHEMA = package_schema_path()
 
 VALID_CONFIG = f"""\
 version: {FORMAT_VERSION}

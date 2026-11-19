@@ -22,20 +22,27 @@ custom_config, а корень передаётся явно (лаунчер bin
 """
 import os
 
-ENV_FILE_NAME = "aml-deploy.env"
+ENV_FILE_NAME = "viya-deploy.env"
+LEGACY_ENV_FILE_NAME = "aml-deploy.env"  # legacy v2: используется, если viya-deploy.env нет
 
 
 class Settings:
-    def __init__(self, custom_config_root, env_file=None):
+    def __init__(self, custom_config_root, env_file=None, insecure=False):
         self.root = os.path.abspath(custom_config_root)
         self._env_file = env_file
+        self.insecure = bool(insecure)  # --insecure: отключить проверку TLS Viya (с предупреждением)
 
     @property
     def env_file_path(self):
-        """Env-файл инструмента: custom_config/aml-deploy.env (или путь из --env-file)"""
+        """Env-файл инструмента: --env-file; иначе custom_config/viya-deploy.env, а если его нет и есть
+        legacy custom_config/aml-deploy.env — он."""
         if self._env_file:
             return os.path.abspath(self._env_file)
-        return os.path.join(self.root, ENV_FILE_NAME)
+        path = os.path.join(self.root, ENV_FILE_NAME)
+        legacy_path = os.path.join(self.root, LEGACY_ENV_FILE_NAME)
+        if not os.path.exists(path) and os.path.exists(legacy_path):
+            return legacy_path
+        return path
 
     @property
     def build_root(self):
@@ -81,8 +88,8 @@ class Settings:
         return os.path.join(self.logs_dir, "aml_deploy.log")
 
 
-def resolve_settings(custom_config_root=None, env_file=None):
+def resolve_settings(custom_config_root=None, env_file=None, insecure=False):
     """custom_config_root: из --custom-config-root или от лаунчера; если None — текущий каталог.
     env_file: из --env-file (переопределяет расположение aml-deploy.env)."""
     root = custom_config_root or os.getcwd()
-    return Settings(root, env_file=env_file)
+    return Settings(root, env_file=env_file, insecure=insecure)

@@ -7,6 +7,7 @@
 # Secrets: Viya credentials for the tool and api tests
 *.local.env
 aml-deploy.env
+viya-deploy.env
 bin/aml-deploy.config
 
 # Build/runtime artifacts
@@ -17,3 +18,4 @@ dist/
 wheels/
 venv/
 .venv/
+*.egg-info/

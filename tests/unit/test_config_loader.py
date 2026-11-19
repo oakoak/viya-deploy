@@ -4,8 +4,9 @@ import pytest
 
 from amldeploy.version import FORMAT_VERSION
 from amldeploy.viya.config import loader
+from amldeploy.project_config import package_schema_path
 
-_SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.schema.yaml")
+_SCHEMA_PATH = package_schema_path()
 with open(_SCHEMA_PATH, "r", encoding="utf-8") as _f:
     SCHEMA_TEXT = _f.read()
 
@@ -28,7 +29,8 @@ modules:
 
 
 def _load(text):
-    return loader.load_and_validate_text(text, SCHEMA_TEXT)
+    # version 3 без timezone у расписания требует default_timezone проекта (см. test_format_compat)
+    return loader.load_and_validate_text(text, SCHEMA_TEXT, default_timezone="UTC")
 
 
 def test_valid_config_applies_defaults():
