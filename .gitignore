@@ -4,3 +4,16 @@
 
 # Local private business context (does not untrack existing files)
 /.business/
+# Secrets: Viya credentials for the tool and api tests
+*.local.env
+aml-deploy.env
+bin/aml-deploy.config
+
+# Build/runtime artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+dist/
+wheels/
+venv/
+.venv/
