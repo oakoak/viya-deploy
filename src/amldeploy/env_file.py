@@ -1,7 +1,7 @@
 """
 Разбор env-файла инструмента (KEY=VALUE). Это ОТДЕЛЬНЫЙ файл только для деплой-тулинга
-(по умолчанию custom_config/viya-deploy.env, legacy v2 — aml-deploy.env), он не разделяется с SAS-рантаймом (params.env) и
-не зависит от переменных окружения процесса.
+(по умолчанию custom_config/viya-deploy.env, legacy v2 — см. legacy.ENV_FILE_NAME), он не разделяется
+с SAS-рантаймом и не зависит от переменных окружения процесса.
 
 Формат:
   - одна пара KEY=VALUE на строку;
@@ -21,11 +21,13 @@
   VIYA_CA_BUNDLE      путь к CA-сертификату(ам) для проверки TLS
   VIYA_VERIFY_TLS     true/false/1/0/yes/no, дефолт true
   VIYA_TIMEOUT        таймаут одного HTTP-запроса, секунды, дефолт 60
-* Если VIYA_URL нет, но есть legacy v2 AML_DEPLOY_VIYA_TENANT/HOST/USER/PASSWORD, URL строится как
+* Если VIYA_URL нет, но есть legacy-ключи v2 (legacy.VIYA_KEYS: tenant/host/user/password), URL строится как
   https://<tenant>.<host>, логин/пароль берутся из legacy-ключей, выводится предупреждение.
 """
 import collections
 import os
+
+from amldeploy import legacy
 
 # Ключи подключения к Viya
 KEY_VIYA_URL = "VIYA_URL"
@@ -41,12 +43,12 @@ DEFAULT_CLIENT_ID = "sas.cli"  # публичный CLI-клиент Viya без
 DEFAULT_CLIENT_SECRET = ""
 DEFAULT_TIMEOUT = 60
 
-# legacy v2: ключи старого aml-deploy.env (кандидаты на перенос в amldeploy/legacy.py)
-LEGACY_KEY_VIYA_TENANT = "AML_DEPLOY_VIYA_TENANT"
-LEGACY_KEY_VIYA_HOST = "AML_DEPLOY_VIYA_HOST"
-LEGACY_KEY_VIYA_USER = "AML_DEPLOY_VIYA_USER"
-LEGACY_KEY_VIYA_PASSWORD = "AML_DEPLOY_VIYA_PASSWORD"
-LEGACY_VIYA_KEYS = (LEGACY_KEY_VIYA_TENANT, LEGACY_KEY_VIYA_HOST, LEGACY_KEY_VIYA_USER, LEGACY_KEY_VIYA_PASSWORD)
+# legacy v2: ключи старого env-файла (определены в amldeploy/legacy.py, здесь — реэкспорт)
+LEGACY_KEY_VIYA_TENANT = legacy.KEY_VIYA_TENANT
+LEGACY_KEY_VIYA_HOST = legacy.KEY_VIYA_HOST
+LEGACY_KEY_VIYA_USER = legacy.KEY_VIYA_USER
+LEGACY_KEY_VIYA_PASSWORD = legacy.KEY_VIYA_PASSWORD
+LEGACY_VIYA_KEYS = legacy.VIYA_KEYS
 
 _TRUE = ("true", "1", "yes")
 _FALSE = ("false", "0", "no")
@@ -141,7 +143,7 @@ def viya_connection(values, path=None, log=print):
         password = require_nonempty(values, LEGACY_KEY_VIYA_PASSWORD, path)
         legacy = True
         where = f" ({path})" if path else ""
-        log(f"[env] ПРЕДУПРЕЖДЕНИЕ: env-файл в старом формате AML_DEPLOY_VIYA_*{where}; URL собран как {url}. "
+        log(f"[env] ПРЕДУПРЕЖДЕНИЕ: env-файл в старом формате v2 ({LEGACY_KEY_VIYA_TENANT}/...){where}; URL собран как {url}. "
             f"Перейдите на {KEY_VIYA_URL}/{KEY_VIYA_USER}/{KEY_VIYA_PASSWORD}. Проверка TLS включена: "
             f"если сертификат Viya самоподписанный, укажите {KEY_VIYA_CA_BUNDLE}=<путь к CA>.")
     else:

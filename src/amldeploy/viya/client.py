@@ -10,7 +10,7 @@ SAS Viya REST-клиент: авторизация (OAuth password grant) + HTTP
   urllib3.disable_warnings нет: InsecureRequestWarning подавляется только внутри запросов этой
   сессии, когда проверка отключена явно.
 - Токен (A5): форма передаётся через data=dict, поэтому пароль с & = + % # кодируется корректно.
-  client_id/secret — из env (дефолт sas.cli без секрета), Basic-авторизация.
+  client_id/secret — из env (дефолт env_file.DEFAULT_CLIENT_ID, без секрета), Basic-авторизация.
 - Сеть (B3): таймаут VIYA_TIMEOUT на каждый запрос. Повторы (3, экспоненциальная пауза) при ошибках
   соединения и 502/503/504 — только для GET (urllib3 Retry на адаптере) и для получения токена
   (отдельный цикл в fetch_token). API-запросы POST/PUT/DELETE на 5xx не повторяются (urllib3

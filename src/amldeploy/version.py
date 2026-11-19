@@ -11,7 +11,7 @@ FORMAT_VERSION — ОДНО число, описывающее совмести�
 - build пишет в BUILD_INFO текущую FORMAT_VERSION;
 - version jobs-конфига (при build и deploy) и FORMAT_VERSION из BUILD_INFO (при release) обязаны
   входить в SUPPORTED_FORMAT_VERSIONS, иначе отказ с понятной ошибкой (диск не трогается).
-  Поддержка v2 нужна, чтобы switch/release на старую AML-сборку продолжали работать.
+  Поддержка v2 нужна, чтобы switch/release на сборку, собранную инструментом до фазы 1, продолжали работать.
 Поднимать при любом несовместимом изменении формата архива ИЛИ формата config.yaml/схемы.
 
 TOOL_VERSION — semver самого инструмента (из пакета), информационный: пишется в BUILD_INFO

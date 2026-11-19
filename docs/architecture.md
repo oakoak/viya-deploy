@@ -1,26 +1,28 @@
-# Архитектура aml-deploy
+# Архитектура viya-deploy
 
 Это основной документ архитектуры проекта. Планы (`plans/`) и README ссылаются сюда и не повторяют его содержание.
-Источник истины — код в `src/amldeploy` и `bin/`. Документ описывает состояние кода на версии пакета `0.1.1` (`FORMAT_VERSION = 2`).
-Где прежний README расходится с кодом, это отмечено в разделе [Расхождения код/документация](#расхождения-коддокументация).
+Источник истины — код в `src/amldeploy` и `bin/`. Документ описывает состояние после фаз 0–1 плана [plans/2026-11-15-universalnyj-deploj-viya.md](../plans/2026-11-15-universalnyj-deploj-viya.md): `FORMAT_VERSION = 3`, поддерживаются форматы 2 и 3.
+Где прежний README расходился с кодом, это отмечено в разделе [Расхождения код/документация](#расхождения-коддокументация).
 
 ## 1. Назначение и границы
 
-`aml-deploy` — Python-инструмент (пакет `amldeploy`), который одним кодом:
+`viya-deploy` (дистрибутив `viya-deploy`, импортируемый пакет `amldeploy`; прежнее имя `aml-deploy` оставлено как алиас) — Python-инструмент, который одним кодом:
 
-1. **собирает** архив `build-<name>.tar.gz` из каталогов `env/` и `jobs/` git-репозитория (на машине разработчика или в CI);
-2. **разворачивает** архив на сервере SAS AML: распаковывает в `custom_config/build/<name>/` и атомарно переключает симлинк `custom_config/current`;
-3. **деплоит** job definitions, jobRequest'ы и расписания в SAS Viya 3.5 через REST API по `jobs/config.yaml` активной сборки.
+1. **собирает** архив `build-<name>.tar.gz` из каталогов репозитория контента, перечисленных в `deploy.yaml` (на машине разработчика или в CI);
+2. **разворачивает** архив на сервере: распаковывает в `custom_config/build/<name>/` и атомарно переключает симлинк `custom_config/current`;
+3. **деплоит** job definitions, jobRequest'ы и расписания в SAS Viya через REST API по jobs-конфигу активной сборки.
+
+Цель — SAS Viya 3.5; клиент работает с произвольным base URL, поэтому Viya 4 добавляется без переделки.
 
 Входит в систему:
 - подкоманды `build`, `list`, `switch`, `release`, `deploy` (`src/amldeploy/cli.py`);
-- лаунчер `bin/aml-deploy` и установщик `bin/bootstrap.sh`;
-- контракт формата архива и `config.yaml` (`FORMAT_VERSION`).
+- лаунчеры `bin/viya-deploy`, `bin/aml-deploy` и установщик `bin/bootstrap.sh`;
+- контракт формата архива и jobs-конфига (`FORMAT_VERSION`), проектный конфиг `deploy.yaml`.
 
 Не входит в систему:
-- содержимое `env/` (SAS-код, скрипты) и `jobs/config.yaml` — их ведёт основной репозиторий, инструмент их только упаковывает и читает;
+- содержимое репозитория контента (SAS-код, jobs-конфиг) — инструмент его только упаковывает и читает. Пример проекта — [examples/aml/](../examples/aml/);
 - перенос архива на сервер (выполняется вручную: scp/rsync);
-- SAS-рантайм и его `params.env`: инструмент их не читает и не меняет;
+- SAS-рантайм и его конфигурация: инструмент их не читает и не меняет;
 - импорт DDL/DML/WebDAV и сборка custom VI (см. [Известные ограничения](#известные-ограничения)).
 
 Прежний набор из bash и Python (`build_env.sh`, `deploy_env.sh`, `deploy_job.py`, `deploy_viya/`) и патч-механизм `amltool` удалены. Их заменяет этот пакет.
@@ -29,162 +31,169 @@
 
 | Модуль | Ответственность |
 |---|---|
-| `cli.py` | argparse, подкоманды, поиск корня git-репозитория (`_find_repo_root`), код возврата (1, если в Viya-отчёте есть `failed`). |
+| `cli.py` | argparse, подкоманды, `--root` (алиас `--custom-config-root`), `--env-file`, `--insecure`; поиск корня git-репозитория (`_find_repo_root`); `prog` берётся из имени вызова (`viya-deploy` или `aml-deploy`); код возврата 1, если в Viya-отчёте есть `failed`. |
 | `__main__.py` | `python -m amldeploy`. |
-| `version.py` | `FORMAT_VERSION` (контракт) и `TOOL_VERSION` (= `amldeploy.__version__`, только для информации). |
-| `settings.py` | Все пути выводятся из корня `custom_config`, переменные окружения не используются: `aml-deploy.env`, `build/`, `current`, `current/env`, `current/jobs/config.yaml`, `logs/`. |
-| `build.py` | Подкоманда `build`: имя сборки, коммит, дата, валидация `jobs/config.yaml` из git-ref, вызов упаковки, запись в audit-лог. |
-| `archive.py` | Формат архива: упаковка (`git archive` → tar.gz + `BUILD_INFO`), чтение `BUILD_INFO`, проверка `FORMAT_VERSION`, распаковка с проверкой путей. Упаковка и распаковка нарочно лежат в одном модуле. |
-| `release.py` | Файловая часть на сервере: `deploy_archive` (распаковать и переключить), `switch_to_build`, `list_builds`, `chmod +x` для `*.sh`, маркер `build/.current`. |
-| `env_file.py` | Разбор `aml-deploy.env` (`KEY=VALUE`), ключи `AML_DEPLOY_VIYA_*`, `require` и `require_nonempty`. |
-| `audit_log.py` | Журнал действий только на дозапись: `custom_config/logs/aml_deploy.log`, формат `TIMESTAMP \| ACTION \| STATUS \| DETAILS`. |
-| `viya/client.py` | `ViyaClient`: OAuth password grant (`/SASLogon/oauth/token`, клиент `sas.cli`), одна `requests.Session`, GET/POST/PUT/DELETE, пагинация по `links.next`. Клиент создаётся лениво, только когда команда идёт в Viya. |
-| `viya/config/loader.py` | Загрузка `config.yaml`, проверка по JSON Schema, проверка `version == FORMAT_VERSION`, бизнес-правила (уникальные имена job'ов, timezone), подстановка значений по умолчанию (`type=Compute`, `description=""`, `parameters=[]`, `parameters[].version=1`). |
-| `viya/deploy.py` | Оркестратор деплоя в Viya (порядок описан в разделе 8). |
-| `viya/folders.py` | Папки SAS Content: создание пути, список содержимого. |
-| `viya/job_definitions.py` | Создание, обновление и пропуск job definition. Изменение определяется по `name, description, type, code, parameters`. |
-| `viya/job_requests.py` | jobRequest'ы с метками `managedBy=deploy_job` и `jobKey=<module>/<job>`. |
+| `version.py` | `FORMAT_VERSION = 3` (пишет build), `SUPPORTED_FORMAT_VERSIONS = (2, 3)` (принимаются при чтении), `TOOL_VERSION` (только для информации). |
+| `legacy.py` | **Единственное** место legacy-значений формата v2: `managedBy=deploy_job`, timezone `Europe/Moscow` для конфигов версии 2, `content_dirs [env, jobs]`, пути `jobs/config.yaml` и `jobs/config.schema.yaml`, ключи `AML_DEPLOY_VIYA_*`, имена `aml-deploy.env` и `aml_deploy.log`. |
+| `project_config.py` | Чтение и проверка `deploy.yaml` (из git-ref при build, из каталога сборки на сервере); дефолты из `legacy.py`; путь к jobs-конфигу и выбор схемы. |
+| `settings.py` | Пути от корня `custom_config`, переменные окружения не используются: env-файл, `build/`, `current`, `logs/`, audit-лог, префикс отчёта. Расположение jobs-конфига задаёт `deploy.yaml` сборки, а не settings. |
+| `names.py` | Валидация имени сборки (`^[A-Za-z0-9][A-Za-z0-9._-]*$`) и проверка, что путь сборки внутри `build/` (A1). |
+| `build.py` | Подкоманда `build`: имя сборки, коммит, дата; проверка `content_dirs` и jobs-конфига из git-ref; упаковка; audit-лог. |
+| `archive.py` | Формат архива: упаковка (`git archive` → tar.gz + `BUILD_INFO` + `deploy.yaml`), чтение `BUILD_INFO` строго из `<top>/BUILD_INFO`, проверка `FORMAT_VERSION`, безопасная распаковка (A2). Упаковка и распаковка нарочно в одном модуле. |
+| `release.py` | Файловая часть на сервере: `deploy_archive`, `dry_run_archive`, `switch_to_build`, `list_builds`, `chmod +x` для `*.sh`, маркер `build/.current`. |
+| `env_file.py` | Разбор env-файла (`KEY=VALUE`), `viya_connection`: ключи `VIYA_*`, приём legacy `AML_DEPLOY_VIYA_*` с предупреждением, TLS, таймаут. |
+| `audit_log.py` | Журнал действий только на дозапись, формат `TIMESTAMP \| ACTION \| STATUS \| DETAILS`. |
+| `schemas/config.schema.yaml` | JSON Schema jobs-конфига (package data). |
+| `viya/client.py` | `ViyaClient`: OAuth password grant, одна `requests.Session` с проверкой TLS, таймаутами и повторами GET; пагинация по `links.next`. Создаётся лениво, только когда команда идёт в Viya. |
+| `viya/config/loader.py` | Загрузка jobs-конфига, JSON Schema, `version ∈ SUPPORTED_FORMAT_VERSIONS`, бизнес-правила (уникальные имена, timezone), дефолты (`type=Compute`, `description=""`, `parameters=[]`, `parameters[].version=1`). |
+| `viya/deploy.py` | Оркестратор деплоя в Viya (раздел 8). |
+| `viya/folders.py` | Папки SAS Content: поиск и создание пути (в dry-run не создаются). |
+| `viya/job_definitions.py` | Создание, обновление и пропуск job definition по `name, description, type, code, parameters`. |
+| `viya/job_requests.py` | jobRequest'ы с метками `managedBy=<managed_by>` и `jobKey=<folder>/<job>`. |
 | `viya/scheduler.py` | Расписания `minutely`, `hourly`, `daily`; сравнение без учёта `startDate`. |
 | `viya/cleanup.py` | Лишние объекты и пустые папки в управляемых папках. |
-| `viya/orphans.py` | Анализ всего окружения: наши осиротевшие jobRequest'ы, чужие jobRequest'ы на наших определениях, битые ссылки. |
-| `viya/reporting.py` | Отчёт: консоль и `custom_config/logs/deploy_report.{json,txt}`. |
-| `bin/aml-deploy` | Bash-лаунчер: `TOOL_DIR` определяется по расположению лаунчера, `CUSTOM_CONFIG_ROOT` берётся из `bin/aml-deploy.config`, запуск через `venv/bin/python -m amldeploy` с `PYTHONPATH=src`. |
-| `bin/bootstrap.sh` | Одноразовая установка: venv в `<tool>/venv`, зависимости из `wheels/` (офлайн) или из PyPI, запись `bin/aml-deploy.config`. Аргумент `-` включает dev-режим, в котором конфиг не пишется. |
+| `viya/orphans.py` | Анализ окружения: наши осиротевшие jobRequest'ы, чужие jobRequest'ы на наших определениях, битые ссылки. |
+| `viya/reporting.py` | Отчёт: консоль и `logs/deploy_report.{json,txt}` (`deploy_report.dry-run.*` для dry-run). |
+| `bin/viya-deploy` | Bash-лаунчер: `TOOL_DIR` — по расположению лаунчера; корень `custom_config` — из `bin/viya-deploy.config`, иначе из legacy `bin/aml-deploy.config`; запуск `venv/bin/python` с `PYTHONPATH=src` и текущим каталогом, убранным из `sys.path`. |
+| `bin/aml-deploy` | Тонкая обёртка над `bin/viya-deploy` под прежним именем. |
+| `bin/bootstrap.sh` | Одноразовая установка: Python (сначала `python3.8`), venv в `<tool>/venv`, зависимости из `wheels/` (офлайн) или из PyPI, запись `bin/viya-deploy.config`. Старый `bin/aml-deploy.config` не трогает (нужен для отката). Аргумент `-` — dev-режим: конфиги удаляются. |
 
 ## 3. Откуда берётся содержимое сборки
 
 `build` работает только с **закоммиченным** содержимым git-ref, рабочая копия не используется:
 
-- корень репозитория `repo_root` — ближайший вверх от текущего каталога каталог, в котором есть `.git` (`cli.py:21-29`). Если `.git` не найден, корнем молча становится текущий каталог;
-- упаковываются каталоги `BUILD_CONTENT_DIRS = ["env", "jobs"]` **в корне этого репозитория**: `git archive --format=tar <ref> -- env jobs` (`archive.py:24,66-70`);
-- до упаковки проверяются `jobs/config.yaml` и `jobs/config.schema.yaml`, прочитанные из того же ref через `git show <ref>:jobs/...` (`build.py:34-47`);
-- архив по умолчанию пишется в `<repo_root>/deploy/dist/build-<name>.tar.gz` (`build.py:51`). Каталог задаётся флагом `-o`.
-
-Из этого следует, что код рассчитан на раскладку **монорепозитория**, в котором `deploy/` — подкаталог рядом с `env/` и `jobs/`:
+- корень репозитория — ближайший вверх от текущего каталога каталог с `.git` (`cli._find_repo_root`). Инструмент не обязан лежать в этом репозитории: раскладка «монорепо с `deploy/`» больше не предполагается;
+- `deploy.yaml` читается из того же ref (`git show <ref>:deploy.yaml`). Если его нет — дефолты из `legacy.py`;
+- каждый каталог из `content_dirs` должен существовать в ref как каталог, иначе build останавливается с понятной ошибкой;
+- jobs-конфиг (`jobs_config`) и схема проверяются до упаковки; схема — `jobs_schema` из ref, иначе `jobs/config.schema.yaml` из ref (если он упаковывается), иначе схема из пакета;
+- архив по умолчанию пишется в `<repo>/<dist_dir>` (дефолт `dist`), флаг `-o` переопределяет.
 
 ```
-<repo>/            <- .git здесь
-  env/             <- едет в сборку
-  jobs/            <- config.yaml + config.schema.yaml, едут в сборку
-  deploy/          <- этот инструмент (pyproject, src/, bin/, tests/)
-    dist/          <- сюда build кладёт архивы
+<repo контента>/   <- .git здесь
+  deploy.yaml      <- необязателен, едет в сборку
+  env/ jobs/ ...   <- content_dirs, едут в сборку
+  dist/            <- сюда build кладёт архивы
 ```
 
-На это же рассчитаны тесты: `tests/unit/test_build.py:9` и `tests/unit/test_config_loader.py:8` ищут схему по пути `../../../jobs/config.schema.yaml`, то есть в `<repo>/jobs/`.
+### deploy.yaml
 
-**Текущее состояние этого репозитория** (каталог `deploy/` вынесен в отдельный репозиторий):
-- `.git` лежит в корне самого инструмента, а не уровнем выше;
-- каталогов `env/` и `jobs/` нет. `config.yaml` и `config.schema.yaml` лежат в корне репозитория, и **код их не использует**: `build` ищет `jobs/config.yaml` в git-ref и упадёт на `git show HEAD:jobs/config.yaml`;
-- архив по умолчанию попал бы в `<корень>/deploy/dist/`, а не в существующий пустой `<корень>/dist/`.
+| Ключ | Дефолт | Смысл |
+|---|---|---|
+| `project` | нет | имя проекта для логов и отчётов |
+| `content_dirs` | `legacy.CONTENT_DIRS` | каталоги верхнего уровня в сборке |
+| `jobs_config` | `legacy.JOBS_CONFIG` | jobs-конфиг; обязан лежать внутри одного из `content_dirs` |
+| `jobs_schema` | `null` | `null` — legacy-схема из сборки, если она есть, иначе схема пакета |
+| `dist_dir` | `dist` | каталог архивов при build |
+| `managed_by` | `legacy.MANAGED_BY` | метка `properties.managedBy` у наших jobRequest |
+| `default_timezone` | нет | timezone расписаний без явного timezone |
 
-Как привести раскладку и код в соответствие, нужно решить отдельно (см. раздел 13).
+Неизвестные ключи — ошибка. Пути — только относительные, без `..`. На сервере `deploy.yaml` читается из каталога сборки: `current/` или, для `switch/release --dry-run`, из целевой/распакованной сборки.
 
 ## 4. Формат архива и BUILD_INFO
 
 ```
 build-<name>.tar.gz
   <name>/
-    env/...
-    jobs/config.yaml
-    jobs/config.schema.yaml
     BUILD_INFO
+    deploy.yaml        <- если есть в ref
+    <content_dirs>/... <- напр. env/, jobs/config.yaml
 ```
 
-`BUILD_INFO` — текст в формате `KEY=VALUE` (`archive.py:28-35`):
+`BUILD_INFO` — текст `KEY=VALUE`:
 
 | Ключ | Значение |
 |---|---|
 | `BUILD_NAME` | имя сборки |
-| `FORMAT_VERSION` | версия контракта, с которой собран архив |
-| `TOOL_VERSION` | версия пакета `amldeploy` (только для информации) |
+| `FORMAT_VERSION` | версия контракта, с которой собран архив (новый build пишет 3) |
+| `TOOL_VERSION` | версия пакета (только для информации) |
 | `BUILD_COMMIT` | полный SHA коммита git-ref |
 | `BUILD_DATE` | время сборки в UTC, ISO-8601 |
 
-При разворачивании `BUILD_INFO` ищется как первый обычный файл с таким именем в любом каталоге архива (`archive.py:106-114`). Имя каталога сборки на сервере берётся из `BUILD_INFO: BUILD_NAME`, а если ключа нет — из имени верхнего каталога архива (`release.py:107`).
+Архив обязан иметь один верхний каталог; `BUILD_INFO` берётся строго из `<top>/BUILD_INFO`. Имя сборки — `BUILD_NAME` или имя верхнего каталога; оба проходят `names.validate_build_name`.
+
+Безопасная распаковка (A2), рассчитанная на Python 3.8.8 без tarfile filters: до записи на диск проверяются **все** элементы — только обычные файлы и каталоги (никаких симлинков, хардлинков, device, fifo), без абсолютных путей, `..` и конфликтов файл/каталог; владелец — текущий процесс, права 0755/0644 без setuid. Если интерпретатор поддерживает filters, дополнительно применяется `filter='data'`.
 
 ## 5. Раскладка на сервере
 
-Инструмент и рабочий каталог — **разные** каталоги:
+Инструмент и рабочий каталог — **разные** каталоги (пути — пример):
 
 ```
-/opt/sas/aml3/aml-deploy/            <- инструмент (копия deploy/), путь пример
-  bin/aml-deploy                     <- лаунчер
+/opt/viya-deploy/tool/               <- инструмент
+  bin/viya-deploy, bin/aml-deploy    <- лаунчеры
   bin/bootstrap.sh
-  bin/aml-deploy.config              <- создаёт bootstrap: CUSTOM_CONFIG_ROOT=...
-  src/  requirements.txt
-  wheels/                            <- офлайн-колёса
-  venv/                              <- создаёт bootstrap
+  bin/viya-deploy.config             <- пишет bootstrap: CUSTOM_CONFIG_ROOT=...
+  bin/aml-deploy.config              <- legacy v2, читается, если нового нет
+  src/  requirements.txt  wheels/  venv/
 
-/opt/sas/aml3/custom_config/         <- рабочий каталог (--custom-config-root)
-  aml-deploy.env                     <- реквизиты Viya (не в git, не в сборке, не переключается)
+/opt/viya-deploy/custom_config/      <- рабочий каталог (--root)
+  viya-deploy.env                    <- реквизиты Viya; legacy aml-deploy.env, если нового нет
   build/
-    <name>/
-      BUILD_INFO
-      env/
-      jobs/
-    .current                         <- имя активной сборки (служебный маркер)
+    <name>/                          <- BUILD_INFO, deploy.yaml, content_dirs
+    .current                         <- имя активной сборки
+    .incoming-*/.trash-*             <- временные каталоги release (удаляются по завершении)
   current -> build/<name>            <- ОДИН относительный симлинк на всю активную сборку
   logs/
-    aml_deploy.log                   <- audit-лог
-    deploy_report.json / .txt        <- отчёт последнего Viya-деплоя (dry-run: deploy_report.dry-run.*)
+    deploy.log                       <- audit-лог; legacy aml_deploy.log, если он уже есть, а нового нет
+    deploy_report.{json,txt}         <- отчёт последнего Viya-деплоя
+    deploy_report.dry-run.{json,txt} <- отчёт dry-run
 ```
 
-Пути, по которым код читает данные активной сборки (`settings.py`):
-- `custom_config/current/env`;
-- `custom_config/current/jobs/config.yaml` и `config.schema.yaml`.
-
-Симлинков `custom_config/env` и `custom_config/jobs` код **не создаёт**. SAS-потребители (`get_param.sh`, `m_load_env.sas`, autoexec, cron) должны ссылаться на `custom_config/current/env`. Проверка этого не проведена (REVIEW.md, B7).
+SAS-потребители должны ссылаться на `custom_config/current/...`. Проверка этого на реальном сервере не проведена (REVIEW.md, B7).
 
 ### Переключение (`release.switch_to_build`)
 
-1. Проверить, что `build/<name>` существует.
-2. Создать `custom_config/.current.new -> build/<name>` и выполнить `os.replace` на `custom_config/current`. Это атомарная замена симлинка.
-3. Записать `<name>` в `build/.current`.
-4. Записать событие в audit-лог (`switch-symlink`).
-
-`list` определяет активную сборку по маркеру `build/.current`, а не по симлинку (`release.py:89`).
+1. Проверить имя и что `build/<name>` существует.
+2. `--dry-run`: только сообщить, что было бы сделано.
+3. Создать `custom_config/.current.new -> build/<name>` и `os.replace` на `current` — атомарная замена симлинка.
+4. Записать `<name>` в `build/.current` и событие в audit-лог.
 
 ### Разворачивание архива (`release.deploy_archive`)
 
-1. Прочитать `BUILD_INFO` без полной распаковки и проверить `FORMAT_VERSION`. При несовпадении работа останавливается до записи на диск.
-2. Распаковать архив во временный каталог (`tempfile.mkdtemp()`, обычно `/tmp`) с проверкой, что пути не выходят за его пределы.
-3. Если `build/<name>` уже есть, удалить его (`rmtree`) и перенести новый (`shutil.move`). Удаляется и активная сборка.
-4. Выставить `+x` всем `*.sh` в сборке. Причина: репозиторий ведётся на Windows с `core.filemode=false`, и исполняемый бит не попадает в git.
-5. Переключить симлинк (см. выше).
-6. Шаг Viya, если не задан `--no-viya` (см. раздел 8).
+1. Прочитать `BUILD_INFO` без распаковки, проверить `FORMAT_VERSION ∈ (2, 3)` и имя. При ошибке диск не трогается.
+2. Выбрать имя установки. Если `build/<name>` — **активная** сборка (повторный release той же ветки), она не перезаписывается: новая ставится как `<name>-<BUILD_COMMIT[:8]>` (или `<name>-<YYYYmmddHHMMSS>`), прежняя остаётся для `switch`.
+3. Распаковать в `build/.incoming-*` (та же ФС, A3), выставить `+x` всем `*.sh`.
+4. Поставить на место `os.rename`. Существующая неактивная сборка с тем же именем уходит в `.trash-*` и удаляется после успешной замены.
+5. Переключить симлинк, затем шаг Viya, если не задан `--no-viya`.
+
+### Dry-run (B4)
+
+- `release --dry-run` распаковывает архив во временный каталог вне `custom_config`, проверяет его `deploy.yaml` и jobs-конфиг и выполняет шаг Viya в dry-run на распакованной сборке. `build/`, `current`, `build/.current` не меняются.
+- `switch --dry-run` выполняет шаг Viya в dry-run на целевой сборке без переключения.
+- `deploy --dry-run` в Viya отправляет только чтение и запрос токена; ни POST/PUT/PATCH/DELETE, недостающие папки не создаются. Отчёт — `deploy_report.dry-run.*`.
 
 ## 6. Модель версий
 
 | Сущность | Где задаётся | Смысл |
 |---|---|---|
-| `BUILD_NAME` | `-n/--name` или имя git-ветки для `-r` (`git rev-parse --abbrev-ref`), `/` заменяется на `_` | что развёрнуто, имя каталога в `build/`. Для отсоединённого HEAD имя нужно задать явно. |
-| `FORMAT_VERSION` | `src/amldeploy/version.py` (сейчас `2`) | контракт: структура архива и `BUILD_INFO` **и** поле `version:` в `config.yaml`. Повышается только при несовместимом изменении механизма. |
-| `TOOL_VERSION` | `src/amldeploy/__init__.py` (`0.1.1`) | версия инструмента, пишется в `BUILD_INFO` и ни с чем не сверяется. |
+| `BUILD_NAME` | `-n/--name` или имя git-ветки (`/` → `_`) | имя каталога в `build/`. Для отсоединённого HEAD имя нужно задать явно. |
+| `FORMAT_VERSION` | `version.py` (3) | контракт: структура архива и `BUILD_INFO`, `deploy.yaml`, поле `version:` jobs-конфига. Повышается только при несовместимом изменении. |
+| `SUPPORTED_FORMAT_VERSIONS` | `version.py` (2, 3) | что инструмент принимает при чтении `BUILD_INFO` и jobs-конфига. |
+| `TOOL_VERSION` | `__init__.py` | пишется в `BUILD_INFO`, ни с чем не сверяется. |
 
-История `FORMAT_VERSION`: 1 — `env/` и `jobs/`; 2 — то же. Каталог `api-service/` позже убран из сборки, номер при этом не меняли.
+История `FORMAT_VERSION`: 1 — `env/` и `jobs/`; 2 — то же (каталог `api-service/` убран без смены номера); 3 — `deploy.yaml`, состав сборки из `content_dirs`, схема jobs-конфига та же; для `version: 3` расписание без timezone требует `default_timezone`.
 
-### Где проверяется FORMAT_VERSION
+Совместимость: инструмент v3 разворачивает и переключает сборки v2. Обратное неверно: старый инструмент отказывает архиву с `FORMAT_VERSION=3` до записи на диск, даже если в jobs-конфиге осталась `version: 2`. Порядок апгрейда и отката — в README, раздел «Миграция с aml-deploy (v2)».
 
-| Команда | Проверка | Когда | Последствия при несовпадении |
+### Где проверяется версия
+
+| Команда | Проверка | Когда | При несовпадении |
 |---|---|---|---|
-| `build` | `config.yaml: version` из git-ref (`build.py:57` → `loader._check_version`) | до упаковки | архив не создаётся |
-| `release` | `BUILD_INFO: FORMAT_VERSION` (`release.py:105-106`) | до записи на диск | диск не тронут |
-| `release` (без `--no-viya`) | `config.yaml: version` активной сборки (`deploy.py:65`) | **после** распаковки и переключения симлинка | сборка уже активна, Viya не тронут |
-| `release --no-viya` | `config.yaml` не проверяется | — | — |
-| `switch` | `BUILD_INFO` **не проверяется**; `config.yaml: version` проверяется только в шаге Viya | после переключения | сборка уже активна |
-| `deploy` | только `config.yaml: version` текущей сборки | до обращения к Viya | Viya не тронут |
+| `build` | `version` jobs-конфига из git-ref | до упаковки | архив не создаётся |
+| `release` | `BUILD_INFO: FORMAT_VERSION` | до записи на диск | диск не тронут |
+| `release --dry-run` | `BUILD_INFO` и jobs-конфиг архива | на временной копии | ничего не изменено |
+| `release` (без `--no-viya`) | `version` jobs-конфига активной сборки | после переключения | сборка уже активна, Viya не тронут |
+| `switch` | `BUILD_INFO` не проверяется; jobs-конфиг — в шаге Viya | после переключения (`--dry-run` — без него) | сборка уже активна |
+| `deploy` | `version` jobs-конфига текущей сборки | до обращения к Viya | Viya не тронут |
 
-## 7. Конфиг jobs: config.yaml и config.schema.yaml
+## 7. Jobs-конфиг
 
-В сборке оба файла лежат в `jobs/`. На сервере их читают по пути `custom_config/current/jobs/`. Схема — JSON Schema draft-07, она едет в той же сборке, что и конфиг.
-
-Структура (по `config.schema.yaml`):
+Путь задаёт `deploy.yaml: jobs_config` (дефолт `jobs/config.yaml`), на сервере он читается из `current/`. Схема — JSON Schema draft-07 из пакета (`amldeploy/schemas/config.schema.yaml`) или legacy `jobs/config.schema.yaml` из сборки.
 
 ```yaml
-version: 2                     # == FORMAT_VERSION
-root_folder_path: /Environment # корневая папка SAS Content
+version: 3                     # 2 или 3
+root_folder_path: /Projects/X  # корневая папка SAS Content
 modules:                       # minItems: 1
-  - folder_name: WLF           # подпапка root_folder_path
+  - folder_name: ETL           # подпапка root_folder_path
     jobs:                      # minItems: 1
       - name: ...              # уникально в модуле
         code: |                # SAS-код inline
@@ -195,96 +204,98 @@ modules:                       # minItems: 1
           type: daily          # daily: every, at "HH:MM"; minutely/hourly: every
           every: 1
           at: "02:30"
-          timezone: Europe/Moscow  # по умолчанию Europe/Moscow
+          timezone: UTC        # нет — default_timezone из deploy.yaml; для version 2 — legacy-дефолт
 ```
 
-Сверх схемы проверяются `version == FORMAT_VERSION`, уникальность имён job'ов внутри модуля и существование timezone. Timezone проверяется строго только при наличии `zoneinfo` (Python 3.9+); на Python 3.8 без backports проверка пропускается.
+Сверх схемы проверяются версия, уникальность имён job'ов в модуле и существование timezone. Строгая проверка timezone — при наличии `zoneinfo` (Python 3.9+); на 3.8 без backports она пропускается.
 
 ## 8. Деплой в SAS Viya (`viya/deploy.run`)
 
-Порядок действий:
-
-1. Загрузить и проверить конфиг, прочитать `aml-deploy.env`, получить OAuth-токен.
+1. Прочитать `deploy.yaml` сборки, загрузить и проверить jobs-конфиг, прочитать env-файл, получить OAuth-токен.
 2. Для каждого модуля:
-   - `ensure_folder_path(root_folder_path/folder_name)` — недостающие папки создаются **даже в dry-run**;
-   - для каждого job'а: job definition создаётся, обновляется или пропускается. Если определение обновилось, текущий jobRequest и расписание удаляются и создаются заново;
-   - расписание приводится к конфигу: если `schedule` задан, создаётся jobRequest и расписание (при расхождении расписание пересоздаётся); если `schedule` убран, наш jobRequest и его расписание удаляются;
-   - лишние объекты в папке модуля и пустые подпапки попадают в отчёт. С `--allow-delete` они удаляются.
-3. Анализ всего окружения: наши осиротевшие jobRequest'ы (`managedBy=deploy_job`, но `jobKey` нет в конфиге), чужие jobRequest'ы на наших определениях, битые ссылки. С `--allow-delete-orphans` осиротевшие jobRequest'ы удаляются вместе с расписанием.
-4. Отчёт выводится в консоль и пишется в `logs/deploy_report.{json,txt}`. Код возврата 1, если хотя бы один job завершился с ошибкой.
+   - папка `root_folder_path/folder_name` (недостающие уровни создаются; в dry-run — нет, job'ы в отсутствующей папке считаются «будут созданы»);
+   - job definition создаётся, обновляется или пропускается. Если определение обновилось, текущий jobRequest и расписание снимаются и создаются заново;
+   - расписание приводится к конфигу (create/update/skip/remove);
+   - лишние объекты и пустые подпапки в папке модуля попадают в отчёт; с `--allow-delete` удаляются.
+3. Анализ окружения: наши осиротевшие jobRequest'ы (`managedBy=<managed_by>`, но `jobKey` нет в конфиге), чужие jobRequest'ы на наших определениях, битые ссылки. С `--allow-delete-orphans` осиротевшие удаляются вместе с расписанием.
+4. Отчёт в консоль и в `logs/deploy_report.{json,txt}`. Код возврата 1, если хотя бы один job завершился с ошибкой.
 
-Как отличить свои объекты от чужих:
-- jobRequest: свойства `managedBy=deploy_job` и `jobKey=<folder_name>/<job_name>`;
-- расписание: у scheduler properties не сохраняются, поэтому принадлежность определяется по ссылке `request.uri` на наш jobRequest.
+Свои объекты: jobRequest — свойства `managedBy=<managed_by>` и `jobKey=<folder_name>/<job_name>`; расписание — по ссылке `request.uri` на наш jobRequest (у scheduler properties не сохраняются). Без `deploy.yaml` метка — `legacy.MANAGED_BY`, поэтому объекты, созданные инструментом v2, остаются своими.
 
-Флаги удаления `--allow-delete` и `--allow-delete-orphans` есть только у `deploy`. `switch` и `release` вызывают деплой без них и без dry-run (у `switch`) — см. `cli.py:89-105`.
+Эндпоинты: `/SASLogon/oauth/token`, `/folders/folders`, `/jobDefinitions/definitions`, `/jobExecution/jobRequests`, `/scheduler/jobs`.
 
-Используемые эндпоинты: `/SASLogon/oauth/token`, `/folders/folders`, `/jobDefinitions/definitions`, `/jobExecution/jobRequests`, `/scheduler/jobs`. TLS-проверка по умолчанию выключена (`verify=False`), и в CLI она не настраивается.
+Сеть и TLS (`viya/client.py`):
+- **TLS (A4).** Проверка включена по умолчанию, в том числе для legacy env-файлов. `VIYA_CA_BUNDLE` задаёт свой CA. Отключается только явно — `VIYA_VERIFY_TLS=false` или `--insecure` — с громким предупреждением. Глобального `urllib3.disable_warnings` нет: `InsecureRequestWarning` подавляется только внутри сессии, где проверка отключена явно. Ошибка SSL выводится с подсказкой про `VIYA_CA_BUNDLE`.
+- **Токен (A5).** Форма передаётся через `data=dict`, пароль со спецсимволами кодируется корректно; `client_id/secret` из env (дефолт `sas.cli` без секрета).
+- **Таймауты и повторы (B3).** `VIYA_TIMEOUT` на каждый запрос. Повторы (3, экспоненциальная пауза) при ошибках соединения и 502/503/504 — только для GET и получения токена. POST/PUT/DELETE не повторяются.
 
-## 9. Реквизиты Viya: aml-deploy.env
+## 9. Реквизиты Viya: env-файл
 
-- Путь по умолчанию — `<custom_config>/aml-deploy.env`. Флаг `--env-file` задаёт другой путь; его используют локальные API-тесты.
-- Формат: `KEY=VALUE`, строки с `#` и пустые строки пропускаются, разбивка идёт по первому `=`.
-- Обязательные непустые ключи: `AML_DEPLOY_VIYA_TENANT`, `AML_DEPLOY_VIYA_HOST`, `AML_DEPLOY_VIYA_USER`, `AML_DEPLOY_VIYA_PASSWORD`. Адрес хоста: `https://<TENANT>.<HOST>`.
-- Файл читается только для шага Viya. `build`, `list`, `switch --no-viya` и `release --no-viya` без него работают.
-- Файл содержит секрет и не должен попадать ни в git, ни в сборку. С SAS-шным `params.env` он не связан. Миграция с `params.env`: `mvgViyaActiveTenantName` → `AML_DEPLOY_VIYA_TENANT`, `mvgViyaHost` → `..._HOST`, `mvgViyaAdminUserName` → `..._USER`, `mvgViyaAdminUserPass` → `..._PASSWORD`.
+- Путь по умолчанию — `<custom_config>/viya-deploy.env`; если его нет, а есть `aml-deploy.env` — он. `--env-file` задаёт другой путь (его используют локальные API-тесты).
+- Формат: `KEY=VALUE`, строки с `#` и пустые пропускаются, разбивка по первому `=`; пустое значение отличается от отсутствующего ключа.
+- Ключи: `VIYA_URL` (http(s), хвостовой `/` убирается), `VIYA_USER`, `VIYA_PASSWORD` — обязательны и непусты; `VIYA_CLIENT_ID` (дефолт `sas.cli`), `VIYA_CLIENT_SECRET` (дефолт пусто), `VIYA_CA_BUNDLE`, `VIYA_VERIFY_TLS` (дефолт true), `VIYA_TIMEOUT` (дефолт 60 с).
+- Legacy v2: если `VIYA_URL` нет, но есть `AML_DEPLOY_VIYA_TENANT/HOST/USER/PASSWORD`, URL строится как `https://<tenant>.<host>`, выводится предупреждение. Необязательные ключи `VIYA_*` действуют и для legacy-файла.
+- Файл читается только для шага Viya и не должен попадать ни в git, ни в сборку.
 
-## 10. Офлайн-установка
+## 10. Пакет и офлайн-установка
 
-- На сервере SAS-хост с Python 3.8.8 без доступа к PyPI. Пины в `requirements.txt` — последние версии, которые ещё поддерживают 3.8 (`requests==2.32.4`, `PyYAML==6.0.3`, `jsonschema==4.23.0` и транзитивные зависимости).
-- На машине с интернетом выполняется `pip download -r requirements.txt` с параметрами `--platform manylinux2014_x86_64 --python-version 38 --implementation cp --abi cp38 --only-binary=:all:` в каталог `wheels/`, затем `wheels/` копируется на сервер вместе с инструментом.
-- `bin/bootstrap.sh <custom_config_root>` создаёт venv и ставит зависимости через `pip install --no-index --find-links wheels/`. Если `wheels/` пуст, установка идёт из PyPI.
-- На dev-машине пакет ставится через `pip install -e .` по именам из `pyproject.toml` (`requires-python >=3.8`) без пинов `requirements.txt`.
+- Дистрибутив `viya-deploy`, console scripts `viya-deploy` и `aml-deploy` (оба → `amldeploy.cli:main`). Импортируемый пакет остаётся `amldeploy`: переименование дало бы много изменений без пользы для пользователя.
+- Сервер: Python 3.8.8 без PyPI. Пины `requirements.txt` — последние версии с поддержкой 3.8. Колёса скачиваются на машине с интернетом (`pip download ... --python-version 38 --only-binary=:all:` в `wheels/`) и ставятся `bin/bootstrap.sh` через `pip install --no-index --find-links wheels/`. Если `wheels/` пуст, установка идёт из PyPI.
+- На dev-машине: `pip install -e .` по именам из `pyproject.toml` без пинов.
+- Лаунчеры и `bootstrap.sh` хранятся в git с режимом 100755 и LF (`.gitattributes: bin/* text eol=lf`).
 
 ## 11. Ограничения среды
 
 - Сервер: Python 3.8.8, нет PyPI, нет `tarfile` filters, может не быть `zoneinfo`.
-- Viya 3.5: расписания только `minutely`, `hourly`, `daily`; самоподписанный TLS-сертификат.
-- Исходники ведутся на Windows (`core.filemode=false`), поэтому `+x` для `*.sh` выставляется при разворачивании.
-- Блокировки параллельных запусков нет.
+- Viya 3.5: расписания только `minutely`, `hourly`, `daily`; часто самоподписанный TLS-сертификат (нужен `VIYA_CA_BUNDLE`).
+- Репозитории контента часто ведутся на Windows (`core.filemode=false`), поэтому `+x` для `*.sh` выставляется при разворачивании.
+- Блокировки параллельных запусков нет (B2).
 
 ## 12. Ключевые решения и причины
 
 | Решение | Причина |
 |---|---|
-| Один пакет и для сборки, и для разворачивания; упаковка и распаковка в одном модуле `archive.py` | Раньше были две версии формата на двух машинах, которые синхронизировали вручную. Теперь сборщик не может записать то, что разворачиватель не прочитает. |
-| Одна константа `FORMAT_VERSION` для архива и `config.yaml` | Ловит ситуацию «на сервере старый инструмент, а сборка в новом формате» и обратную. |
-| Сборка из `git archive <ref>`, а не из рабочей копии | Воспроизводимый состав без локальных правок и мусора. Конфиг проверяется в той же версии, что попадёт в архив. |
-| Версионированные каталоги `build/<name>` и один симлинк `current` с атомарной заменой | Мгновенный откат через `switch`; SAS видит либо старую, либо новую сборку целиком. Стабильный путь `current/env` избавляет от правки job definition на каждом релизе. |
-| Пути считаются от корня `custom_config`, переменные окружения не нужны | Корень передаёт лаунчер через `bin/aml-deploy.config`; запуск из cron и вручную ведёт себя одинаково. |
-| Отдельный `aml-deploy.env` вместо `params.env` | Реквизиты деплоя не смешиваются с SAS-рантаймом; файл не переключается вместе со сборкой. |
-| Идемпотентный reconcile с метками `managedBy` и `jobKey` | Повторный деплой не порождает дублей; свои объекты отличаются от созданных вручную в UI. |
-| Удаление в Viya только по явным флагам, по умолчанию лишнее попадает только в отчёт | Защита объектов, созданных вручную. |
+| Один пакет и для сборки, и для разворачивания; упаковка и распаковка в одном модуле `archive.py` | Сборщик не может записать то, что разворачиватель не прочитает. |
+| `FORMAT_VERSION` для записи и `SUPPORTED_FORMAT_VERSIONS` для чтения | Новый инструмент принимает сборки v2 (откат через `switch`), а старый явно отказывает сборкам v3. |
+| Проектный конфиг `deploy.yaml` в сборке; legacy-значения v2 только в `legacy.py` | Любой проект настраивается без правки кода; AML-репозиторий без `deploy.yaml` ведёт себя как раньше, дублей и сирот в Viya не появляется. |
+| Сборка из `git archive <ref>`, а не из рабочей копии | Воспроизводимый состав; конфиг проверяется в той же версии, что попадёт в архив. |
+| Версионированные `build/<name>`, один симлинк `current` с атомарной заменой; активная сборка не перезаписывается | Мгновенный откат через `switch`; SAS видит либо старую, либо новую сборку целиком. |
+| Пути от корня `custom_config`, переменные окружения не нужны | Корень передаёт лаунчер; запуск из cron и вручную ведёт себя одинаково. |
+| Отдельный env-файл инструмента | Реквизиты деплоя не смешиваются с SAS-рантаймом; файл не переключается вместе со сборкой. |
+| TLS проверяется по умолчанию, отключение только явное и громкое | Пароль и токен не уходят на неподтверждённый сервер незаметно. |
+| Новые имена (`viya-deploy`, `viya-deploy.env`, `deploy.log`, `viya-deploy.config`) с чтением старых | Уже установленный сервер продолжает работать после апгрейда без переименований. |
+| Идемпотентный reconcile с метками `managedBy` и `jobKey` | Повторный деплой не порождает дублей; свои объекты отличаются от созданных вручную. |
+| Удаление в Viya только по явным флагам | Защита объектов, созданных вручную. |
 | `startDate` расписания не сравнивается | Иначе расписание пересоздавалось бы при каждом запуске. |
-| Ленивая инициализация клиента Viya | Команды без Viya (`build`, `list`) не требуют реквизитов и сети. |
+| Ленивая инициализация клиента Viya | `build`, `list` не требуют реквизитов и сети. |
 | Audit-лог только на дозапись | Трассируемость действий на сервере. |
 
 ## Расхождения код/документация
 
-Ниже — расхождения прежнего `README.md` и устаревших комментариев с кодом. Во всех случаях источником истины считается код.
+Расхождения прежнего README и комментариев с кодом, найденные на версии 0.1.1. Статус — после фаз 0–1.
 
-1. **Симлинки.** README описывал отдельные симлинки `custom_config/env` и `custom_config/jobs` (по одному на каждый каталог сборки, «появятся новые — появятся симлинки») и тут же, ниже, один симлинк `current -> build/<name>/`. Код создаёт только `current` (`settings.py:57-70`, `release.py:56-72`). Устаревшие описания остались в коде: в docstring `release.py:2-4` и в комментарии `archive.py:22-23`. Тесты `tests/unit/test_release_symlinks.py` и `tests/unit/test_settings.py` проверяют старую модель и падают (REVIEW.md, раздел «Тесты»).
-2. **Путь к конфигу и env на сервере.** README: `custom_config/jobs/config.yaml` и стабильный путь `custom_config/env`. Код: `custom_config/current/jobs/config.yaml` и `custom_config/current/env`.
-3. **Раскладка репозитория.** README: `jobs/` в корне репозитория, `deploy/` — подкаталог. Код действительно ожидает `env/` и `jobs/` в корне git-репозитория (`archive.py:24`, `build.py:40-41`), но в этом репозитории корень совпадает с каталогом инструмента, `env/` и `jobs/` отсутствуют, а `config.yaml` и `config.schema.yaml` лежат в корне и в сборку не попадают. В таком виде `build` не работает.
-4. **Каталог архивов.** README: `deploy/dist/`. Код: `<repo_root>/deploy/dist` (`build.py:51`). В этом репозитории это `<корень>/deploy/dist`, а не существующий `<корень>/dist`.
-5. **Проверка версии при деплое.** README: «при `release`/`deploy` сверяются `BUILD_INFO` и `version` в конфиге; несовпадение → стоп, ничего не меняется». В коде `config.yaml: version` при `release` проверяется только в шаге Viya, уже после распаковки и переключения; при `--no-viya` не проверяется вовсе. `switch` не проверяет `BUILD_INFO`. `deploy` не читает `BUILD_INFO`. См. таблицу в разделе 6.
-6. **`--dry-run`.** README: «показать Viya-изменения, не применяя». В коде `release --dry-run` распаковывает архив и переключает `current`; в Viya недостающие папки создаются и в dry-run (`deploy.py:84`, REVIEW.md B4).
-7. **Лаунчер.** README и docstring `settings.py:3,9`: лаунчер лежит в `custom_config/bin/`, корень вычисляется как `dirname(dirname)`. В коде лаунчер находится в каталоге инструмента, а корень `custom_config` берётся из `bin/aml-deploy.config`, который пишет `bootstrap.sh` (`bin/aml-deploy:20-23`).
-8. **Версия Python на dev.** README: 3.9+. `pyproject.toml`: `requires-python >=3.8`. 3.9+ нужен лишь для строгой проверки timezone.
-9. **Имя локального env-файла тестов.** `pyproject.toml` (marker `api`) и `requirements-dev.txt` упоминают `tests/params.local.env`. Код тестов использует `tests/aml-deploy.local.env` (`tests/api/conftest.py:21`).
-10. **Секрет в git.** README: `aml-deploy.env` и `tests/aml-deploy.local.env` «в git не входят». На деле `tests/aml-deploy.local.env` с реальными реквизитами дев-стенда попал в первый коммит (1ea72d8) вместе с `__pycache__/*.pyc`. Правила в `.gitignore` (`*.local.env`, `aml-deploy.env`, `bin/aml-deploy.config`, `__pycache__/`, `dist/`, `wheels/`, `venv/`) добавлены позже и уже отслеживаемые файлы не исключают: их нужно снять с индекса (`git rm --cached`) и вычистить из истории, а пароль считать скомпрометированным.
-11. **Ссылка на список «Не сделано».** README ссылался на список в `/workspace/CLAUDE.md`, но там такого списка нет. Список перенесён в раздел ниже.
+1. **Симлинки** — закрыто. Модель одного симлинка `current` отражена в README, docstring и тестах.
+2. **Путь к конфигу и env на сервере** — закрыто. Везде `custom_config/current/...`; путь к jobs-конфигу задаёт `deploy.yaml`.
+3. **Раскладка репозитория** — закрыто. Состав сборки задаёт `deploy.yaml: content_dirs`; инструмент не обязан лежать в `deploy/`. AML-конфиги перенесены в `examples/aml/`.
+4. **Каталог архивов** — закрыто. `<repo>/<dist_dir>`, дефолт `dist`.
+5. **Проверка версии при деплое** — частично. `release --dry-run` проверяет всё до изменений; без dry-run `config.yaml: version` по-прежнему проверяется в шаге Viya после переключения, `switch` не читает `BUILD_INFO` (раздел 6, бэклог B1).
+6. **`--dry-run`** — закрыто (B4, раздел 5).
+7. **Лаунчер** — закрыто. Корень берётся из `bin/viya-deploy.config` (или legacy `bin/aml-deploy.config`); описание в `settings.py` исправлено.
+8. **Версия Python на dev** — закрыто. README: 3.8+, для строгой timezone 3.9+.
+9. **Имя локального env-файла тестов** — закрыто. `pyproject.toml` и `requirements-dev.txt` ссылаются на `tests/viya-deploy.local.env` (или legacy `tests/aml-deploy.local.env`).
+10. **Секрет в git** — частично. `tests/aml-deploy.local.env` и `__pycache__` сняты с индекса (ab7962e). За владельцем: сменить пароль и решить, переписывать ли историю.
+11. **Ссылка на список «Не сделано»** — закрыто, список в разделе ниже.
 
 ## Известные ограничения
 
-Функции, которых нет (перенесено из прежнего README):
-- автоматический перенос архива на сервер по сети — сейчас вручную, scp/rsync;
-- импорт DDL/DML/WebDAV в БД при изменениях — замена механизма, ушедшего вместе с `amltool`;
-- сборка и деплой custom VI (Angular) — отдельно от `env/`.
+Функций нет:
+- автоматического переноса архива на сервер по сети — сейчас вручную, scp/rsync;
+- импорта DDL/DML/WebDAV в БД при изменениях;
+- сборки и деплоя custom VI (Angular);
+- деплоя отчётов VA и файлов SAS Content, экспорта со среды — фазы 2–3 плана.
 
-Ограничения текущей реализации (подробности и план исправлений — в `REVIEW.md`):
-- имя сборки и содержимое архива проверяются недостаточно; повторный релиз сборки с тем же именем перезаписывает активную сборку на месте (A1–A3);
-- TLS-проверка выключена; пароль не URL-кодируется (A4, A5);
-- релиз не транзакционен относительно Viya, нет команды `rollback`, нет блокировки, нет очистки старых сборок (B1, B2, B9);
-- у HTTP-запросов нет таймаутов и повторов (B3);
-- активная сборка хранится в двух местах: в `build/.current` и в симлинке `current`.
+Ограничения текущей реализации (подробности — в `REVIEW.md`):
+- релиз не транзакционен относительно Viya, нет команды `rollback`, нет блокировки, нет очистки старых сборок и временных `.incoming-*`/`.trash-*` после обрыва (B1, B2, B9);
+- активная сборка хранится в двух местах: в `build/.current` и в симлинке `current`;
+- экранирование значений в фильтрах Viya (B5), O(N²) запросов (B6), checksum архива (B8) — бэклог;
+- при пересоздании jobRequest из-за изменённого определения его расписание остаётся битым в Viya (бэклог фазы 0).

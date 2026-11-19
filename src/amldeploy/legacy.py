@@ -8,7 +8,8 @@ Legacy-значения формата v2 (AML-деплой до фазы 1) —
 - расписание без timezone в конфиге version 2 исторически ставилось в Europe/Moscow; для версии 3
   тихого дефолта нет (см. viya/config/loader.py).
 
-Legacy-ключи env-файла (AML_DEPLOY_*) живут в env_file.py.
+Здесь же legacy-ключи env-файла (AML_DEPLOY_*; env_file.py реэкспортирует их как LEGACY_KEY_*) и
+legacy-имена файлов на сервере (env-файл, audit-лог), которые используются, если новых ещё нет.
 """
 
 # метка properties.managedBy у наших jobRequest
@@ -26,3 +27,14 @@ JOBS_SCHEMA = "jobs/config.schema.yaml"
 
 # версия формата, в которой действуют legacy-дефолты timezone
 FORMAT_VERSION_V2 = 2
+
+# ключи старого env-файла: URL Viya собирается как https://<tenant>.<host>
+KEY_VIYA_TENANT = "AML_DEPLOY_VIYA_TENANT"
+KEY_VIYA_HOST = "AML_DEPLOY_VIYA_HOST"
+KEY_VIYA_USER = "AML_DEPLOY_VIYA_USER"
+KEY_VIYA_PASSWORD = "AML_DEPLOY_VIYA_PASSWORD"
+VIYA_KEYS = (KEY_VIYA_TENANT, KEY_VIYA_HOST, KEY_VIYA_USER, KEY_VIYA_PASSWORD)
+
+# имена файлов в custom_config уже установленного сервера v2
+ENV_FILE_NAME = "aml-deploy.env"   # если нет viya-deploy.env
+AUDIT_LOG_NAME = "aml_deploy.log"  # logs/<имя>; если файл уже есть, а logs/deploy.log нет

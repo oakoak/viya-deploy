@@ -1,23 +1,23 @@
-# aml-deploy — сборка и деплой env + jobs в SAS AML / SAS Viya
+# viya-deploy — сборка и деплой контента в SAS Viya
 
-`aml-deploy` — один Python-инструмент (пакет `amldeploy`) для сборки и для разворачивания. На машине разработчика или в CI он упаковывает закоммиченные каталоги `env/` и `jobs/` в архив `build-<имя>.tar.gz`. На сервере он распаковывает архив в `custom_config/build/<имя>/`, атомарно переключает симлинк `custom_config/current` и деплоит job definitions и расписания в SAS Viya по `jobs/config.yaml`.
+`viya-deploy` — один Python-инструмент и для сборки, и для разворачивания. На машине разработчика или в CI он упаковывает закоммиченное содержимое репозитория контента (каталоги из `deploy.yaml`) в архив `build-<имя>.tar.gz`. На сервере он распаковывает архив в `<custom_config>/build/<имя>/`, атомарно переключает симлинк `<custom_config>/current` и деплоит job definitions и расписания в SAS Viya.
 
-Совместимость сборки и деплоя обеспечивает константа `FORMAT_VERSION`: инструмент откажется разворачивать архив другого формата. Архитектура, раскладка на сервере, модель версий и известные расхождения описаны в [docs/architecture.md](docs/architecture.md).
+Совместимость сборки и деплоя задаёт `FORMAT_VERSION` (сейчас 3, сборки и конфиги версии 2 тоже принимаются). Архитектура, раскладка на сервере и модель версий описаны в [docs/architecture.md](docs/architecture.md). Прежнее имя инструмента — `aml-deploy`. Оно продолжает работать, см. [Миграция с aml-deploy (v2)](#миграция-с-aml-deploy-v2).
 
 ## Установка
 
 ### Dev-машина (Python 3.8+, для строгой проверки timezone нужен 3.9+)
 
-Из корня этого каталога:
+Из корня репозитория инструмента:
 
 ```bash
-pip install -e .                      # пакет + requests / PyYAML / jsonschema
+pip install -e .                      # пакет viya-deploy + requests / PyYAML / jsonschema
 pip install -r requirements-dev.txt   # pytest + requests-mock
 ```
 
-После этого доступны `aml-deploy …` и `python -m amldeploy …`.
+После этого доступны команды `viya-deploy …` (и то же самое под именем `aml-deploy …`), а также `python -m amldeploy …`.
 
-### Сервер (Python 3.8.8, без доступа к PyPI)
+### Сервер (Python 3.8, без доступа к PyPI)
 
 1. На машине с интернетом скачайте колёса под сервер:
 
@@ -28,93 +28,159 @@ pip install -r requirements-dev.txt   # pytest + requests-mock
    ```
 
    Если менялись зависимости, повторите команду.
-2. Скопируйте каталог инструмента вместе с `wheels/` на сервер, например в `/opt/sas/aml3/aml-deploy/`.
-3. Один раз выполните bootstrap, указав корень `custom_config`:
+2. Скопируйте каталог инструмента (`bin/`, `src/`, `requirements.txt`, `wheels/`) на сервер, например в `/opt/viya-deploy/tool/`.
+3. Один раз выполните bootstrap, указав корень `custom_config` — рабочий каталог, где будут лежать env-файл, `build/`, `current` и `logs/`:
 
    ```bash
-   bin/bootstrap.sh /opt/sas/aml3/custom_config
+   bin/bootstrap.sh /opt/viya-deploy/custom_config
    ```
 
-   Скрипт создаст `venv/`, поставит зависимости из `wheels/` (если каталог пуст — из PyPI) и запишет путь в `bin/aml-deploy.config`. Дальше лаунчер `bin/aml-deploy` сам передаёт `--custom-config-root`. Аргумент `-` вместо пути включает dev-режим без деплоя.
+   Скрипт найдёт Python (сначала `python3.8`), создаст `venv/`, поставит зависимости из `wheels/` (если каталог пуст — из PyPI) и запишет путь в `bin/viya-deploy.config`. Дальше лаунчер `bin/viya-deploy` сам передаёт `--root`. Аргумент `-` вместо пути включает dev-режим без деплоя.
+
+## Проектный конфиг deploy.yaml
+
+`deploy.yaml` лежит в корне репозитория контента и едет в сборку. Файл необязателен: без него действуют значения формата v2 (`content_dirs: [env, jobs]`, `managed_by: deploy_job`, timezone `Europe/Moscow` для конфигов версии 2).
+
+```yaml
+project: fraud                   # имя проекта, для логов и отчётов
+content_dirs: [sas, jobs]        # каталоги верхнего уровня, которые попадают в сборку
+jobs_config: jobs/config.yaml    # jobs-конфиг; должен лежать внутри одного из content_dirs
+jobs_schema: null                # null — схема из пакета (или jobs/config.schema.yaml из сборки, если он есть)
+dist_dir: dist                   # куда build кладёт архив, относительно корня репозитория
+managed_by: fraud_deploy         # метка properties.managedBy у jobRequest этого проекта
+default_timezone: UTC            # timezone расписаний, у которых он не указан
+```
+
+- Неизвестный ключ — ошибка: опечатка не превращается в тихий дефолт.
+- `managed_by` должна быть своей у каждого проекта на одном Viya. Иначе проекты будут считать объекты друг друга своими или осиротевшими.
+- Если у расписания нет timezone, а `default_timezone` не задан, конфиг `version: 3` не проходит проверку.
+- Полный пример реального проекта — [examples/aml/](examples/aml/).
+
+Формат `jobs/config.yaml` описан схемой `src/amldeploy/schemas/config.schema.yaml`. Поле `version` — 2 или 3.
+
+## Реквизиты Viya: env-файл
+
+Файл `<custom_config>/viya-deploy.env` в формате `KEY=VALUE` читает только этот инструмент. Переменные окружения процесса не используются. Шаблон — [tests/viya-deploy.local.env.example](tests/viya-deploy.local.env.example).
+
+```
+VIYA_URL=https://viya.example.com     # base URL, можно с портом и путём
+VIYA_USER=deploy_user
+VIYA_PASSWORD=...
+# необязательные
+VIYA_CLIENT_ID=                       # OAuth-клиент, по умолчанию sas.cli
+VIYA_CLIENT_SECRET=                   # по умолчанию пусто
+VIYA_CA_BUNDLE=/opt/viya-deploy/viya-ca.pem
+VIYA_VERIFY_TLS=                      # true по умолчанию
+VIYA_TIMEOUT=                         # секунды на один HTTP-запрос, по умолчанию 60
+```
+
+- `VIYA_URL`, `VIYA_USER`, `VIYA_PASSWORD` обязательны и не могут быть пустыми.
+- Другой путь к файлу задаёт флаг `--env-file`.
+- Файл содержит пароль: не кладите его в git и в сборку.
+- Файл нужен только для шагов с Viya. `build`, `list`, `switch --no-viya` и `release --no-viya` работают без него.
+
+### TLS
+
+Сертификат Viya проверяется **всегда по умолчанию**. Если сертификат самоподписанный или выпущен внутренним CA:
+
+1. Получите PEM корневого CA у администратора Viya. На Viya 3.5 доверенные CA обычно лежат в `/opt/sas/viya/config/etc/SASSecurityCertificateFramework/cacerts/trustedcerts.pem` на хосте Viya.
+2. Положите файл на сервер деплоя и укажите **абсолютный** путь: `VIYA_CA_BUNDLE=/opt/viya-deploy/viya-ca.pem`.
+
+Если сертификат не проходит проверку, инструмент останавливается с подсказкой про `VIYA_CA_BUNDLE`. Отключить проверку можно только явно: `VIYA_VERIFY_TLS=false` в env-файле или флаг `--insecure`. В этом случае каждый запуск выводит громкое предупреждение. Используйте это только для отладки.
 
 ## Команды
 
 ```
-aml-deploy [--custom-config-root DIR] [--env-file FILE] <команда> ...
+viya-deploy [--root DIR] [--env-file FILE] [--insecure] <команда> ...
 
-build   [-n ИМЯ] [-r GIT_REF] [-o КАТАЛОГ]                   собрать архив из git        [dev/CI]
-list                                                         сборки на сервере, активная  [сервер]
-switch  <имя> [--no-viya]                                    переключиться на сборку      [сервер]
+build   [-n ИМЯ] [-r GIT_REF] [-o КАТАЛОГ]                   собрать архив из git          [dev/CI]
+list                                                         сборки на сервере, активная    [сервер]
+switch  <имя> [--no-viya] [--dry-run]                        переключиться на сборку        [сервер]
 release <архив> [--no-viya] [--dry-run]                      распаковать, переключить, Viya [сервер]
-deploy  [--dry-run] [--allow-delete] [--allow-delete-orphans] только Viya по активной сборке [сервер]
+deploy  [--dry-run] [--allow-delete] [--allow-delete-orphans] только Viya по активной сборке  [сервер]
 ```
 
-Общие флаги `--custom-config-root` и `--env-file` ставятся **перед** именем команды.
+Общие флаги ставятся **перед** именем команды. `--root` — короткое имя для `--custom-config-root`, оба работают.
 
 ### Сборка (dev/CI)
 
-Команду запускают внутри git-репозитория, в корне которого лежат `env/` и `jobs/`. Упаковывается только закоммиченное содержимое ref.
+Запускается из любого места внутри git-репозитория контента. Упаковывается только закоммиченное содержимое ref.
 
 ```bash
-aml-deploy build                    # имя сборки = текущая ветка ('/' -> '_')
-aml-deploy build -n release_1.4     # явное имя
-aml-deploy build -r v1.4 -n v1.4    # из тега/коммита; для отсоединённого HEAD имя обязательно
-aml-deploy build -o /tmp/out        # другой каталог для архива (по умолчанию <repo>/deploy/dist)
+viya-deploy build                    # имя сборки = текущая ветка ('/' -> '_')
+viya-deploy build -n release_1.4     # явное имя
+viya-deploy build -r v1.4 -n v1.4    # из тега/коммита; для отсоединённого HEAD имя обязательно
+viya-deploy build -o /tmp/out        # другой каталог для архива (по умолчанию <repo>/<dist_dir>)
 ```
 
-Перед упаковкой `jobs/config.yaml` проверяется по схеме, и его `version` должна совпадать с `FORMAT_VERSION`.
-
-> В нынешнем репозитории `env/` и `jobs/` нет, поэтому `build` здесь не сработает. Подробности — в [docs/architecture.md, раздел 3](docs/architecture.md#3-откуда-берётся-содержимое-сборки).
+Перед упаковкой jobs-конфиг из того же ref проверяется по схеме, версии и timezone.
 
 ### Разворачивание (сервер)
 
 Архив переносится на сервер вручную (scp/rsync).
 
 ```bash
-bin/aml-deploy release build-release_1.4.tar.gz            # распаковать + переключить current + деплой в Viya
-bin/aml-deploy release build-release_1.4.tar.gz --no-viya  # только файлы, без Viya
-bin/aml-deploy list                                        # список сборок, активная помечена *
-bin/aml-deploy switch release_1.3                          # откат на ранее распакованную сборку (+ Viya)
-bin/aml-deploy deploy --dry-run                            # показать изменения в Viya для активной сборки
-bin/aml-deploy deploy --allow-delete --allow-delete-orphans  # с удалением лишнего
+bin/viya-deploy release build-release_1.4.tar.gz --dry-run   # ничего не меняет: проверка + план изменений в Viya
+bin/viya-deploy release build-release_1.4.tar.gz             # распаковать + переключить current + деплой в Viya
+bin/viya-deploy release build-release_1.4.tar.gz --no-viya   # только файлы, без Viya
+bin/viya-deploy list                                         # список сборок, активная помечена *
+bin/viya-deploy switch release_1.3                           # откат на ранее распакованную сборку (+ Viya)
+bin/viya-deploy deploy --dry-run                             # план изменений в Viya для активной сборки
+bin/viya-deploy deploy --allow-delete --allow-delete-orphans # с удалением лишнего
 ```
 
 Важно:
-- `release --dry-run` относится **только** к шагу Viya: архив всё равно распаковывается, а `current` переключается. Для просмотра без изменений используйте `deploy --dry-run` на уже активной сборке. Даже в dry-run недостающие папки в Viya создаются.
-- Повторный `release` архива с тем же именем перезаписывает каталог `build/<имя>`, в том числе активный.
+- `--dry-run` ничего не меняет ни на диске, ни в Viya. В Viya уходят только чтение и запрос токена. Отчёт пишется в `logs/deploy_report.dry-run.{json,txt}`.
+- Активная сборка не перезаписывается. Повторный `release` той же ветки ставит архив рядом как `<имя>-<commit8>` и переключает `current` на него. Прежняя сборка остаётся для `switch`.
 - Флаги удаления есть только у `deploy`. `switch` и `release` ничего в Viya не удаляют.
-- Если в Viya-отчёте есть ошибки, код возврата равен 1. Отчёт: `custom_config/logs/deploy_report.{json,txt}` (для `--dry-run` — `deploy_report.dry-run.{json,txt}`), журнал действий: `custom_config/logs/aml_deploy.log`.
-- SAS-код должен ссылаться на активную сборку через `custom_config/current/env`.
+- Если в Viya-отчёте есть ошибки, код возврата равен 1. Отчёт: `logs/deploy_report.{json,txt}`, журнал действий: `logs/deploy.log`.
+- SAS-код должен ссылаться на активную сборку через `<custom_config>/current/...`.
 
-## Реквизиты Viya: aml-deploy.env
+## Миграция с aml-deploy (v2)
 
-Файл `custom_config/aml-deploy.env` в формате `KEY=VALUE` используется только этим инструментом. SAS-шный `params.env` и переменные окружения процесса не читаются.
+### Что продолжает работать без изменений
 
-```
-AML_DEPLOY_VIYA_TENANT=      # адрес: https://<TENANT>.<HOST>
-AML_DEPLOY_VIYA_HOST=
-AML_DEPLOY_VIYA_USER=
-AML_DEPLOY_VIYA_PASSWORD=
-```
+- **Старый env-файл.** Если `viya-deploy.env` нет, читается `aml-deploy.env`. Ключи `AML_DEPLOY_VIYA_TENANT/HOST/USER/PASSWORD` понимаются: URL собирается как `https://<tenant>.<host>`, при каждом запуске выводится предупреждение с предложением перейти на `VIYA_*`.
+- **Старый лаунчер и конфиг.** `bin/aml-deploy` остаётся и делает то же, что `bin/viya-deploy`. Оба лаунчера читают `bin/viya-deploy.config`, а если его нет — `bin/aml-deploy.config`, записанный прежним bootstrap. Console script `aml-deploy` тоже остаётся.
+- **Журнал.** Если на сервере уже есть `logs/aml_deploy.log`, запись продолжается в него.
+- **Сборки v2.** Архивы и распакованные сборки с `FORMAT_VERSION=2` (без `deploy.yaml`) разворачиваются и переключаются через `switch`, в том числе для отката.
+- **Объекты в Viya.** Без `deploy.yaml` метка остаётся `managedBy=deploy_job`, формат `jobKey=<folder>/<job>` тот же. Уже созданные jobRequest и расписания остаются «своими», дублей и сирот не появляется. Для AML-репозитория готовый `deploy.yaml` с теми же значениями лежит в [examples/aml/](examples/aml/).
 
-- Все четыре ключа обязательны и не могут быть пустыми. Шаблон — `tests/aml-deploy.local.env.example`.
-- Другой путь можно задать флагом `--env-file`.
-- Файл содержит пароль: не кладите его в git и в сборку.
-- Миграция из `params.env`: значения переносятся из `mvgViyaActiveTenantName`, `mvgViyaHost`, `mvgViyaAdminUserName`, `mvgViyaAdminUserPass`.
+### Что нужно сделать
+
+- **TLS — обязательно.** Прежний инструмент не проверял сертификат. Новый проверяет, поэтому на стенде с самоподписанным сертификатом первый же деплой остановится с ошибкой TLS. До апгрейда добавьте в env-файл `VIYA_CA_BUNDLE=<путь к PEM>` (рекомендуется, см. [TLS](#tls)). Временный вариант — `VIYA_VERIFY_TLS=false`.
+- **По желанию** переведите env-файл на ключи `VIYA_URL/VIYA_USER/VIYA_PASSWORD` и переименуйте его в `viya-deploy.env`. Значение `VIYA_URL` — `https://<прежний tenant>.<прежний host>`.
+
+### Порядок апгрейда сервера
+
+1. Сохраните копию текущего каталога инструмента (`bin/`, `src/`, `venv/`, `bin/aml-deploy.config`).
+2. Добавьте в env-файл `VIYA_CA_BUNDLE` (или `VIYA_VERIFY_TLS=false`).
+3. Замените `bin/` и `src/` новой версией. Если менялся `requirements.txt`, обновите `wheels/`.
+4. Выполните `bin/bootstrap.sh <custom_config>` с прежним путём. Будет записан `bin/viya-deploy.config`, старый `bin/aml-deploy.config` останется для отката.
+5. Проверьте без изменений: `bin/viya-deploy list`, затем `bin/viya-deploy deploy --dry-run`. Отчёт `logs/deploy_report.dry-run.txt` для текущей сборки v2 не должен содержать create для уже существующих job'ов и расписаний.
+6. Дальше разворачивайте сборки, собранные новым инструментом (`viya-deploy build`).
+
+### Откат
+
+1. Если активна сборка, собранная новым инструментом, сначала переключитесь **новым** инструментом на сборку v2: `bin/viya-deploy switch <имя_v2>`.
+2. Верните сохранённые `bin/` и `src/`. Старый лаунчер прочитает `bin/aml-deploy.config`.
+
+Сборки, собранные новым инструментом, имеют `FORMAT_VERSION=3`, даже если в `jobs/config.yaml` осталась `version: 2`. Старый `aml-deploy` их **не разворачивает**: `release` откажет до записи на диск. Поэтому для отката на старый инструмент нужна сборка v2 — уже распакованная на сервере или архив, собранный старым инструментом.
 
 ## Тесты
 
 ```bash
 pytest tests/unit   # офлайн, без Viya
-pytest -m api       # против реального Viya; нужен tests/aml-deploy.local.env
+pytest -m api       # против реального Viya; нужен tests/viya-deploy.local.env (или прежний tests/aml-deploy.local.env)
 pytest              # всё; api-тесты пропускаются, если локального env-файла нет
 ```
 
-API-тесты создают объекты только в отдельной временной папке и удаляют их после себя (`tests/api/conftest.py`). Сейчас часть юнит-тестов падает: они ищут `jobs/` уровнем выше и проверяют старую модель симлинков. Подробности — в [REVIEW.md](REVIEW.md), раздел «Тесты».
+API-тесты создают объекты только в отдельной временной папке и удаляют их после себя (`tests/api/conftest.py`).
 
 ## Документы
 
 - [docs/architecture.md](docs/architecture.md) — архитектура, решения, расхождения код/документация, известные ограничения.
+- [examples/aml/](examples/aml/) — пример репозитория контента (проект AML).
 - [REVIEW.md](REVIEW.md) — ревью кода v0.1.1 и план исправлений.
 - [plans/](plans/) — планы работ.
 - [retrospectives/](retrospectives/) — ретроспективы.

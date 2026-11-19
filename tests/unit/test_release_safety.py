@@ -210,7 +210,7 @@ def test_release_rejects_traversal_build_name_and_keeps_victim(tmp_path):
 
     assert _read(str(victim / "keep.txt")) == "precious"
     snap = _snapshot(root)
-    snap.pop(os.path.join("logs", "aml_deploy.log"), None)
+    snap.pop(os.path.join("logs", "deploy.log"), None)
     snap.pop("logs", None)
     assert snap == before
 
@@ -478,7 +478,7 @@ def test_release_rejects_symlinked_target(tmp_path):
     with pytest.raises(names.BuildNameError):
         release.deploy_archive(s, arch, log=_quiet)
     snap = _snapshot(root)
-    snap.pop(os.path.join("logs", "aml_deploy.log"), None)
+    snap.pop(os.path.join("logs", "deploy.log"), None)
     snap.pop("logs", None)
     assert snap == before
 
@@ -498,7 +498,7 @@ def fake_viya(monkeypatch):
 
     def fake_run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                  config_path=None, schema_path=None, **kw):
-        cfg = config_path or settings.jobs_config_path
+        cfg = config_path or os.path.join(settings.jobs_path, "config.yaml")
         calls.append({
             "dry_run": dry_run, "config_path": config_path, "schema_path": schema_path,
             "config_exists": os.path.isfile(cfg),

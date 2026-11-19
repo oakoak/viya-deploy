@@ -4,7 +4,7 @@
 Файл необязателен и лежит в корне репозитория контента; build кладёт его в архив как
 <top>/deploy.yaml, на сервере он читается из каталога сборки (current/deploy.yaml, а для
 switch/release --dry-run — из целевой/распакованной сборки). Если файла нет, действуют
-legacy-дефолты формата v2 (amldeploy/legacy.py) — так работает AML-репозиторий без deploy.yaml.
+legacy-дефолты формата v2 (amldeploy/legacy.py) — так работает репозиторий v2 без deploy.yaml.
 
     project: fraud                   # имя проекта (логи, отчёты); дефолт — нет
     content_dirs: [sas, jobs]        # каталоги верхнего уровня, попадающие в сборку
@@ -15,7 +15,7 @@ legacy-дефолты формата v2 (amldeploy/legacy.py) — так раб�
     default_timezone: UTC            # timezone расписаний без явного timezone
 
 Дефолты (файла нет или ключ не задан) — legacy.py; dist_dir — DEFAULT_DIST_DIR; project,
-jobs_schema, default_timezone — не заданы. Пример для AML — examples/aml/deploy.yaml.
+jobs_schema, default_timezone — не заданы. Пример — examples/aml/deploy.yaml.
 
 Неизвестные ключи — ошибка (опечатка не должна тихо давать дефолт). Все пути — относительные,
 через '/', без '..'.
@@ -83,7 +83,7 @@ class ProjectConfig:
         return rel_path.split("/", 1)[0] in self.content_dirs and "/" in rel_path
 
     def legacy_schema_applies(self):
-        """jobs/config.schema.yaml (legacy AML-репо) учитывается, только если jobs_schema не задан
+        """jobs/config.schema.yaml (раскладка репозитория v2) учитывается, только если jobs_schema не задан
         и этот файл упаковывается в сборку (jobs/ входит в content_dirs) — иначе build и сервер
         выбрали бы разные схемы."""
         return self.jobs_schema is None and self.in_content_dirs(legacy.JOBS_SCHEMA)

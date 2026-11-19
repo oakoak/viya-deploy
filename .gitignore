@@ -9,6 +9,7 @@
 aml-deploy.env
 viya-deploy.env
 bin/aml-deploy.config
+bin/viya-deploy.config
 
 # Build/runtime artifacts
 __pycache__/

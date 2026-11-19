@@ -54,6 +54,16 @@ def test_legacy_keys_are_kept_for_v2_env():
     )
 
 
+def test_legacy_keys_are_defined_in_legacy_module():
+    # все legacy-значения v2 записаны в одном модуле; env_file только реэкспортирует их
+    from amldeploy import legacy
+    assert legacy.VIYA_KEYS == env_file.LEGACY_VIYA_KEYS
+    assert legacy.KEY_VIYA_TENANT is env_file.LEGACY_KEY_VIYA_TENANT
+    assert legacy.KEY_VIYA_HOST is env_file.LEGACY_KEY_VIYA_HOST
+    assert legacy.KEY_VIYA_USER is env_file.LEGACY_KEY_VIYA_USER
+    assert legacy.KEY_VIYA_PASSWORD is env_file.LEGACY_KEY_VIYA_PASSWORD
+
+
 def test_load_env_then_connection_roundtrip(tmp_path):
     p = tmp_path / "viya-deploy.env"
     p.write_text("VIYA_URL=https://v.example/\nVIYA_USER=u\nVIYA_PASSWORD=a=b&c\n", encoding="utf-8")

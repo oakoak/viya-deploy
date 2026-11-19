@@ -5,7 +5,7 @@ CRUD jobRequest'ов. jobRequest — обёртка над jobDefinition, нео
 (module/job_name), т.к. на один jobDefinition может существовать много jobRequest.
 
 Значение managedBy — из проектного конфига (deploy.yaml: managed_by), дефолт — legacy-метка v2,
-чтобы уже созданные AML-объекты оставались «нашими». Формат jobKey не меняется.
+чтобы объекты, созданные инструментом v2, оставались «нашими». Формат jobKey не меняется.
 """
 from amldeploy import legacy
 

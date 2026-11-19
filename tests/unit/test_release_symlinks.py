@@ -33,7 +33,7 @@ def test_switch_creates_current_symlink(tmp_path):
     # пути settings разрешаются через current до реальных файлов сборки
     assert s.env_path == os.path.join(current, "env")
     assert os.path.isfile(os.path.join(s.env_path, "a.sas"))
-    assert os.path.isfile(s.jobs_config_path)
+    assert os.path.isfile(os.path.join(s.jobs_path, "config.yaml"))
     # старой модели (отдельные симлинки env/jobs в корне) больше нет
     assert not os.path.lexists(os.path.join(root, "env"))
     assert not os.path.lexists(os.path.join(root, "jobs"))

@@ -1,13 +1,13 @@
 # Пины рантайма для СЕРВЕРА (SAS-хост, Python 3.8.8, офлайн-установка из wheels/).
 # Каждый пин — ПОСЛЕДНЯЯ версия, ещё поддерживающая Python 3.8 (проверено по PyPI requires-python).
-# На dev-машине (3.9+/3.14) ставьте пакет по именам из pyproject.toml (`pip install -e deploy`),
+# На dev-машине (3.9+/3.14) ставьте пакет по именам из pyproject.toml (`pip install -e .`),
 # а НЕ эти пины — там нужны свежие сборки под новый интерпретатор.
 #
 # Офлайн-стейджинг wheels/ (запускать на машине с доступом в PyPI, под целевой 3.8/manylinux):
-#   pip download -r deploy/requirements.txt \
+#   pip download -r requirements.txt \
 #       --only-binary=:all: --python-version 38 --implementation cp \
-#       --platform manylinux2014_x86_64 -d deploy/wheels
-# затем перенести deploy/wheels/ на сервер и запустить bin/bootstrap.sh.
+#       --platform manylinux2014_x86_64 -d wheels
+# затем перенести wheels/ на сервер и запустить bin/bootstrap.sh.
 
 requests==2.32.4       # 2.32.5+ уже требует >=3.9
 PyYAML==6.0.3

@@ -50,7 +50,7 @@ def parse_build_info(text):
 
 def check_format_version(info):
     """FORMAT_VERSION из BUILD_INFO обязана входить в SUPPORTED_FORMAT_VERSIONS инструмента
-    (v2 — старые AML-сборки, нужны для отката). Бросает RuntimeError иначе."""
+    (v2 — сборки инструмента до фазы 1, нужны для отката). Бросает RuntimeError иначе."""
     got = info.get("FORMAT_VERSION")
     if str(got) not in {str(v) for v in SUPPORTED_FORMAT_VERSIONS}:
         supported = ", ".join(str(v) for v in SUPPORTED_FORMAT_VERSIONS)

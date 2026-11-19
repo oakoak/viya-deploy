@@ -13,7 +13,7 @@ OAuth-токена; всё, что было бы изменено/удалено
 Отчёт dry-run пишется в <report_prefix>.dry-run.{json,txt}, чтобы не затирать отчёт последнего
 реального деплоя (<report_prefix>.{json,txt}).
 
-Клиент Viya создаётся здесь (ленивая инициализация): реквизиты читаются из settings.env_file_path (viya-deploy.env / aml-deploy.env).
+Клиент Viya создаётся здесь (ленивая инициализация): реквизиты читаются из settings.env_file_path (viya-deploy.env или legacy-файл v2).
 Возвращает Report; решение о коде возврата принимает вызывающий (cli).
 """
 import requests

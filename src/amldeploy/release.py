@@ -1,7 +1,6 @@
 """
-Разворачивание на сервере: распаковка архива в build/<name>/ и атомарное переключение симлинков
-custom_config/<dir> -> build/<name>/<dir> для каждого каталога верхнего уровня сборки. Порт
-deploy_env.sh на Python: os.symlink во временную ссылку + os.replace (атомарный rename).
+Разворачивание на сервере: распаковка архива в build/<name>/ и атомарное переключение одного
+симлинка custom_config/current -> build/<name> (os.symlink во временную ссылку + os.replace).
 
 Также умеет переключаться между уже распакованными сборками (switch) и показывать список (list).
 Деплой job'ов/расписаний в Viya (второй шаг release/switch) подключается отдельно — здесь только
@@ -33,10 +32,9 @@ CURRENT_MARKER = ".current"
 def ensure_scripts_executable(build_dir, log=print):
     """Проставить +x всем *.sh в распакованной сборке.
 
-    Репозиторий смонтирован с Windows (`core.filemode=false`), поэтому исполняемый бит для
-    большинства shell-скриптов в env/ никогда не был застейджен в git (в отличие от
-    deploy/bin/*, где это сделано явно) — `git archive`/распаковка архива приносят их с
-    правами 644, и они не запускаются на сервере без этого шага.
+    Репозитории контента часто ведутся на Windows (`core.filemode=false`), поэтому исполняемый бит
+    shell-скриптов не застейджен в git — `git archive`/распаковка архива приносят их с правами 644,
+    и они не запускаются на сервере без этого шага.
     """
     changed = []
     for root, _dirs, files in os.walk(build_dir):
@@ -170,14 +168,14 @@ def _install_name(settings, build_name, target, info):
         return candidate, names.build_dir(settings.build_root, candidate, source="имя повторной сборки")
     raise RuntimeError(
         f"Сборка '{build_name}' сейчас активна, а запасные имена ({', '.join(candidates)}) уже заняты; "
-        f"повторите release позже или пересоберите архив под другим именем (aml-deploy build -n <имя>)."
+        f"повторите release позже или пересоберите архив под другим именем (viya-deploy build -n <имя>)."
     )
 
 
 def _active_suffix_message(build_name, install_name):
     return (
         f"Сборка '{build_name}' сейчас активна и не перезаписывается; новая сборка будет установлена "
-        f"как '{install_name}' (откат: aml-deploy switch {build_name})"
+        f"как '{install_name}' (откат: viya-deploy switch {build_name})"
     )
 
 
@@ -202,7 +200,7 @@ def dry_run_archive(settings, archive_path, viya_step=None, log=print):
     else:
         log(f"[dry-run] была бы распакована в {target}")
 
-    tmp = tempfile.mkdtemp(prefix="aml-deploy-dry-run-")
+    tmp = tempfile.mkdtemp(prefix="viya-deploy-dry-run-")
     try:
         archive.extract_archive(archive_path, tmp)
         extracted = os.path.join(tmp, top)

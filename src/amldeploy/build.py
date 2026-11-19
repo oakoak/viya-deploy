@@ -113,7 +113,7 @@ def run_build(repo_root, build_name=None, git_ref="HEAD", out_dir=None, log=prin
         archive_path = archive.build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root,
                                               content_dirs=project.content_dirs, extra_files=extra)
         log(f"Готово: {archive_path}")
-        log("Перенесите архив на сервер и разверните через: aml-deploy release <archive>")
+        log("Перенесите архив на сервер и разверните через: viya-deploy release <archive>")
 
         # Логировать в audit-лог если settings передан
         if settings:

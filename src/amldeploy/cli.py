@@ -1,13 +1,14 @@
 """
-Единая точка входа aml-deploy с подкомандами:
+Единая точка входа viya-deploy (алиас aml-deploy для совместимости) с подкомандами:
   build              собрать архив (content_dirs) из git     [dev/CI]
   list               показать распакованные сборки           [сервер]
   switch <name>      переключиться на сборку (+ Viya)         [сервер]
   release <archive>  распаковать, переключить, задеплоить     [сервер]
   deploy             только деплой job'ов/расписаний в Viya   [сервер]
 
-Пути (aml-deploy.env, jobs/config.yaml, logs) выводятся из корня custom_config, который передаёт
-лаунчер (--custom-config-root) или, по умолчанию, текущий каталог. Переменные окружения не нужны.
+Пути (env-файл, logs, build, current) выводятся из корня custom_config, который передаёт
+лаунчер (--root / --custom-config-root) или, по умолчанию, текущий каталог; что лежит в сборке, задаёт
+её deploy.yaml. Переменные окружения не нужны.
 """
 import argparse
 import os
@@ -16,6 +17,15 @@ import sys
 from amldeploy import build as build_mod
 from amldeploy import release as release_mod
 from amldeploy.settings import resolve_settings
+
+PROG = "viya-deploy"
+PROG_ALIASES = ("viya-deploy", "aml-deploy")  # aml-deploy — имя v2, оставлено для совместимости
+
+
+def _prog_name():
+    """Имя в usage/help — как инструмент вызвали (console script или лаунчер bin/*), иначе viya-deploy."""
+    name = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    return name if name in PROG_ALIASES else PROG
 
 
 def _find_repo_root(start=None):
@@ -30,8 +40,8 @@ def _find_repo_root(start=None):
 
 
 def _add_common(p):
-    p.add_argument("--custom-config-root", default=None,
-                   help="корень custom_config (обычно передаётся лаунчером); по умолчанию текущий каталог")
+    p.add_argument("--root", "--custom-config-root", dest="custom_config_root", default=None,
+                   help="корень custom_config на сервере (обычно передаётся лаунчером); по умолчанию текущий каталог")
     p.add_argument("--env-file", default=None,
                    help="путь к env-файлу (по умолчанию <custom_config>/viya-deploy.env, иначе aml-deploy.env)")
     p.add_argument("--insecure", action="store_true",
@@ -39,8 +49,9 @@ def _add_common(p):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="aml-deploy",
-                                description="Единый инструмент сборки и разворачивания SAS AML")
+    p = argparse.ArgumentParser(prog=_prog_name(),
+                                description="Сборка и разворачивание контента SAS Viya: архив из git, "
+                                            "установка на сервер, деплой job'ов и расписаний")
     _add_common(p)
     sub = p.add_subparsers(dest="command", required=True)
 
