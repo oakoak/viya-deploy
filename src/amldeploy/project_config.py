@@ -36,10 +36,11 @@ _RESERVED_TOP = {"BUILD_INFO", PROJECT_FILE}
 KEYS = ("project", "content_dirs", "jobs_config", "jobs_schema", "dist_dir", "managed_by",
         "default_timezone")
 
-# каталог верхнего уровня: одно имя, без скрытых и служебных
-_DIR_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+# каталог верхнего уровня: одно имя, без скрытых и служебных.
+# Регулярки проверяются через fullmatch: '$' в match/search допускает завершающий '\n'.
+_DIR_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 # managed_by/project подставляются в фильтры Viya (eq(...,'<value>')) — только безопасные символы
-_LABEL_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+_LABEL_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
 try:  # 3.9+
     import zoneinfo as _zoneinfo
@@ -50,6 +51,15 @@ except ImportError:  # pragma: no cover - зависит от версии pytho
         _available_timezones = _zoneinfo.available_timezones
     except ImportError:
         _available_timezones = None
+
+
+def known_timezones():
+    """Множество известных timezone или None, если проверка недоступна: нет zoneinfo (Python 3.8 без
+    backports) или пустая база (Windows без пакета tzdata — available_timezones() возвращает set())."""
+    if _available_timezones is None:
+        return None
+    names = _available_timezones()
+    return names or None
 
 
 class ProjectConfigError(RuntimeError):
@@ -120,7 +130,7 @@ def _rel_path(value, key, source):
 
 
 def _label(value, key, source):
-    if not isinstance(value, str) or not _LABEL_RE.match(value):
+    if not isinstance(value, str) or not _LABEL_RE.fullmatch(value):
         raise _err(source, f"{key}: допустимы латиница, цифры, '_', '.', '-' (получено {value!r})")
     return value
 
@@ -130,7 +140,7 @@ def _content_dirs(value, source):
         raise _err(source, f"content_dirs: ожидается непустой список каталогов, получено {value!r}")
     seen = []
     for item in value:
-        if (not isinstance(item, str) or not _DIR_NAME_RE.match(item) or item in _RESERVED_TOP
+        if (not isinstance(item, str) or not _DIR_NAME_RE.fullmatch(item) or item in _RESERVED_TOP
                 or item in seen):
             raise _err(source, f"content_dirs: недопустимое или повторное имя каталога {item!r} "
                                f"(одно имя каталога верхнего уровня, не скрытое, без '/')")
@@ -141,7 +151,8 @@ def _content_dirs(value, source):
 def _timezone(value, source):
     if not isinstance(value, str) or not value.strip():
         raise _err(source, f"default_timezone: ожидается имя timezone (например UTC), получено {value!r}")
-    if _available_timezones is not None and value not in _available_timezones():
+    known = known_timezones()
+    if known is not None and value not in known:
         raise _err(source, f"default_timezone: неизвестная timezone {value!r}")
     return value
 

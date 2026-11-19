@@ -4,6 +4,7 @@ import pytest
 
 from amldeploy.version import FORMAT_VERSION
 from amldeploy.viya.config import loader
+from amldeploy import project_config
 from amldeploy.project_config import package_schema_path
 
 _SCHEMA_PATH = package_schema_path()
@@ -99,10 +100,29 @@ modules:
         _load(dup)
 
 
-@pytest.mark.skipif(loader._available_timezones is None, reason="без zoneinfo (Python 3.8) timezone не проверяется строго")
+@pytest.mark.skipif(project_config.known_timezones() is None, reason="без zoneinfo (Python 3.8) timezone не проверяется строго")
 def test_unknown_timezone_raises():
     bad = VALID.replace('at: "03:00"', 'at: "03:00"\n          timezone: Mars/Phobos')
     with pytest.raises(RuntimeError, match="timezone"):
+        _load(bad)
+
+
+def test_empty_timezone_db_means_check_unavailable(monkeypatch):
+    """Windows без tzdata: available_timezones() == set() — timezone не проверяется, а не отвергается."""
+    monkeypatch.setattr(project_config, "_available_timezones", lambda: set())
+    cfg = _load(VALID.replace('at: "03:00"', 'at: "03:00"\n          timezone: Mars/Phobos'))
+    assert cfg["modules"][0]["jobs"][0]["schedule"]["timezone"] == "Mars/Phobos"
+
+
+def test_timezone_checked_against_available_set(monkeypatch):
+    monkeypatch.setattr(project_config, "_available_timezones", lambda: {"UTC"})
+    with pytest.raises(RuntimeError, match="timezone"):
+        _load(VALID.replace('at: "03:00"', 'at: "03:00"\n          timezone: Europe/Moscow'))
+
+
+def test_schedule_time_with_trailing_newline_rejected_by_schema():
+    bad = VALID.replace('at: "03:00"', 'at: "03:00\\n"')
+    with pytest.raises(RuntimeError, match="schema"):
         _load(bad)
 
 

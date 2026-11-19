@@ -26,8 +26,13 @@ LOCAL_ENV_CANDIDATES = (
 )
 
 
+def local_env_path():
+    """Путь к локальному env-файлу API-тестов: новое имя приоритетно, legacy — fallback; None, если нет."""
+    return next((p for p in LOCAL_ENV_CANDIDATES if os.path.isfile(p)), None)
+
+
 def _local_env():
-    path = next((p for p in LOCAL_ENV_CANDIDATES if os.path.isfile(p)), None)
+    path = local_env_path()
     if path is None:
         return None
     env = load_env(path)
@@ -47,6 +52,12 @@ def viya_client():
         return ViyaClient.from_env(env)
     except (requests.exceptions.RequestException, RuntimeError) as e:
         pytest.skip(f"Viya недоступен ({e}) — API-тесты пропущены")
+
+
+@pytest.fixture(scope="session", name="local_env_path")
+def local_env_path_fixture(viya_client):
+    """Тот же env-файл, по которому создан viya_client (для resolve_settings(env_file=...))."""
+    return local_env_path()
 
 
 @pytest.fixture

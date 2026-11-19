@@ -14,13 +14,14 @@ timezone расписания без явного timezone: default_timezone п�
 legacy-дефолт (legacy.DEFAULT_TIMEZONE_V2) -> для version 3 ошибка валидации (до запросов в Viya).
 
 zoneinfo доступен с Python 3.9. На сервере 3.8.8 его может не быть (и backports не установлен) —
-тогда валидация timezone деградирует до best-effort (строгая на dev/CI 3.9+, мягкая на 3.8).
+тогда валидация timezone деградирует до best-effort (строгая на dev/CI 3.9+, мягкая на 3.8). Так же
+(проверка недоступна) трактуется пустая база timezone — Windows без пакета tzdata.
 """
 import jsonschema
 import yaml
 
 from amldeploy import legacy
-from amldeploy.project_config import _available_timezones
+from amldeploy import project_config
 from amldeploy.version import FORMAT_VERSION, SUPPORTED_FORMAT_VERSIONS
 
 DEFAULT_JOB_TYPE = "Compute"
@@ -83,6 +84,7 @@ def _apply_timezones(config, default_timezone):
 
 def _validate_business_rules(config):
     errors = []
+    known = project_config.known_timezones()  # None — проверка недоступна (нет zoneinfo/tzdata)
     for m_idx, module in enumerate(config.get("modules") or []):
         module_label = module.get("folder_name", f"#{m_idx}")
         names_seen = set()
@@ -97,7 +99,7 @@ def _validate_business_rules(config):
             if not schedule:
                 continue
             tz_name = schedule.get("timezone")
-            if tz_name and _available_timezones is not None and tz_name not in _available_timezones():
+            if tz_name and known is not None and tz_name not in known:
                 errors.append(f"module '{module_label}', job '{name}': неизвестная timezone '{tz_name}'")
 
     if errors:

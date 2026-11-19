@@ -60,6 +60,7 @@ properties:
                       at:
                         description: "время запуска, формат HH:MM (24ч)"
                         type: string
+                        maxLength: 5  # '$' в python-regex допускает завершающий '\n' ("03:00\n")
                         pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
                       timezone: {type: string, minLength: 1}
                   - description: "minutely/hourly - непрерывно, раз в N минут/часов"

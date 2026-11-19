@@ -1,9 +1,8 @@
 """
 Интеграционные тесты против реального SAS Viya (маркер api). Запускаются только при наличии
-deploy/tests/aml-deploy.local.env (иначе skip). Все объекты создаются в scratch-папке и подчищаются
+tests/viya-deploy.local.env или legacy tests/aml-deploy.local.env (выбор — в conftest.py; иначе skip). Все объекты создаются в scratch-папке и подчищаются
 фикстурой scratch (см. conftest.py).
 """
-import os
 
 import pytest
 
@@ -15,7 +14,6 @@ from amldeploy.viya import folders, job_definitions, job_requests, scheduler
 pytestmark = pytest.mark.api
 
 SCHEMA_PATH = package_schema_path()
-LOCAL_ENV = os.path.join(os.path.dirname(__file__), "..", "aml-deploy.local.env")
 
 
 def _silent(*_a, **_k):
@@ -64,7 +62,7 @@ def test_schedule_create_match_remove(scratch):
     assert scheduler.find_for_job_request(c, req["id"]) is None
 
 
-def test_end_to_end_deploy_idempotent(scratch, tmp_path):
+def test_end_to_end_deploy_idempotent(scratch, tmp_path, local_env_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text(
         "version: 2\n"
@@ -80,7 +78,7 @@ def test_end_to_end_deploy_idempotent(scratch, tmp_path):
         '          at: "02:00"\n',
         encoding="utf-8",
     )
-    settings = resolve_settings(custom_config_root=str(tmp_path), env_file=LOCAL_ENV)
+    settings = resolve_settings(custom_config_root=str(tmp_path), env_file=local_env_path)
 
     report = viya_deploy.run(settings, config_path=str(cfg), schema_path=SCHEMA_PATH,
                              report_prefix=str(tmp_path / "rep"), log=_silent)

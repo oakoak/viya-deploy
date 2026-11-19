@@ -128,7 +128,7 @@
   2. Повторить `release` той же ветки без dry-run. Ожидается: установка как `<ветка>-<commit8>`, `current` указывает на неё, прежняя сборка видна в `list`.
 - **Бэклог из фазы 0:** при пересоздании jobRequest из-за устаревшего определения его расписание не снимается и остаётся битым в Viya (найдено агентом B4, вне объёма).
 
-### [ ] Фаза 1: Универсальное ядро (без AML-привязок)
+### [ ] Фаза 1: Универсальное ядро (без AML-привязок) — проверено offline 2026-11-19, ждёт api-сценария владельца
 - **Действия:**
   - **Проектный конфиг** `deploy.yaml` в корне репозитория контента:
     - откуда собирать: `content_dirs`, путь к конфигу, каталог `dist` — без допущения о монорепо;
@@ -145,12 +145,66 @@
   - **AML как пример.** `config.yaml`/`config.schema.yaml` проекта AML переносятся в `examples/aml/`, схема — в пакет.
   - **Формат.** `FORMAT_VERSION = 3`. Инструмент принимает сборки и конфиги v2.
 - **Критерии:**
-  - в `src/` и `bin/` нет захардкоженных `aml3`, `/opt/sas`, `Europe/Moscow`, `sas.cli`, `verify=False`, `["env", "jobs"]`, `deploy/dist`. Значения `deploy_job` и `AML_DEPLOY_` остаются только как дефолты совместимости в одном модуле настроек;
+  - в `src/` и `bin/` нет захардкоженных `aml3`, `/opt/sas`, `verify=False`, `deploy/dist`. Значения `deploy_job`, `AML_DEPLOY_`, `Europe/Moscow`, `["env", "jobs"]` остаются только как legacy-дефолты в `amldeploy/legacy.py`; `sas.cli` — только как дефолт `VIYA_CLIENT_ID`;
   - unit-тест «AML-конфиг v2 → те же `managedBy`/`jobKey`, план деплоя без create»;
   - тест «switch на v2-сборку»;
   - `build` работает в репозитории, где инструмент **не** лежит в подкаталоге `deploy/`;
   - старый `aml-deploy.env` читается с предупреждением.
 - **Проверка:** unit-тесты на `settings`, `env_file`, `build` на временном git-репо; api-тест авторизации прогоняет владелец.
+- **Доказательства (2026-11-19).** Коммиты ce954a4 (A+B), 9f57d8a (C), исправления по ревью — следующий коммит.
+  - `tests/unit`: 359 passed (3.14), 357 passed + 2 skipped (3.8.20, без zoneinfo).
+  - Тест `test_no_project_bindings.py` проверяет grep-критерий.
+  - Совместимость: `test_format_compat.py` (switch на v2 без изменений в Viya, `deploy_job`, `Europe/Moscow`), build в репо без `deploy/`.
+  - Лаунчеры проверены исполнителем C в tmp: bootstrap на 3.8, build → release --no-viya → list.
+- **Ревью и судья.** Независимый ревьюер, 8 замечаний, все приняты и исправлены с тестами:
+  - важные: TLS из `REQUESTS_CA_BUNDLE`/`CURL_CA_BUNDLE` перекрывал `VIYA_CA_BUNDLE` и `--insecure`; на Windows без tzdata падала сборка AML;
+  - мелкие: 16→4 попытки токена, `fullmatch` в валидации, тесты повторов на реальном HTTP-сервере, api-тест и новое имя env-файла, 3 пункта миграции в README, формулировка повторов в architecture.
+- **Api-сценарий владельца (~15 мин, тестовый стенд):**
+  1. Обновить инструмент рядом со старым (bootstrap). Старый `aml-deploy.env` без изменений.
+  2. `bin/viya-deploy deploy --dry-run`. Ожидается: либо успех, либо понятная TLS-ошибка с подсказкой. Во втором случае задать `VIYA_CA_BUNDLE` (путь к CA Viya уточнить на сервере) и повторить.
+  3. В отчёте dry-run для текущей AML-сборки — 0 create/update.
+  4. `pytest -m api` с `tests/viya-deploy.local.env`.
+
+#### Контракт фазы 1 (решения исполнителя, 2026-11-19)
+- **`deploy.yaml`** — необязательный файл в корне репозитория контента. Едет в архив как `<top>/deploy.yaml` и на сервере читается из `current/deploy.yaml`. Если его нет, действуют legacy-дефолты v2.
+
+  ```yaml
+  project: aml                     # имя проекта, для логов и отчётов
+  content_dirs: [env, jobs]        # что упаковывать; дефолт [env, jobs]
+  jobs_config: jobs/config.yaml    # дефолт
+  jobs_schema: null                # null = схема из пакета (amldeploy/schemas/config.schema.yaml)
+  dist_dir: dist                   # относительно корня репо; дефолт dist
+  managed_by: deploy_job           # метка jobRequest; дефолт deploy_job (совместимость)
+  default_timezone: Europe/Moscow  # для расписаний без timezone
+  ```
+
+  Если `default_timezone` не задан, а у расписания нет timezone: для конфига версии 2 используется legacy `Europe/Moscow`, для версии 3 — ошибка валидации (никакого тихого сдвига). Все legacy-значения живут в одном модуле `amldeploy/legacy.py`.
+- **Формат.**
+  - `FORMAT_VERSION = 3` — его пишет build.
+  - `SUPPORTED_FORMAT_VERSIONS = (2, 3)` — проверяется при чтении `BUILD_INFO` и `config.yaml: version`.
+  - Конфиг jobs v3 по схеме совпадает с v2; `content/` появится в фазе 2.
+- **Env-файл.**
+  - Новые ключи: `VIYA_URL`, `VIYA_USER`, `VIYA_PASSWORD`, `VIYA_CLIENT_ID` (дефолт `sas.cli`), `VIYA_CLIENT_SECRET` (дефолт пусто), `VIYA_CA_BUNDLE`, `VIYA_VERIFY_TLS` (дефолт true), `VIYA_TIMEOUT` (сек, дефолт 60).
+  - Legacy: если нет `VIYA_URL`, но есть `AML_DEPLOY_VIYA_TENANT/HOST/USER/PASSWORD`, URL строится как `https://<tenant>.<host>`, с предупреждением.
+  - Имя файла по умолчанию `viya-deploy.env`; если его нет, а `aml-deploy.env` есть — используется он.
+- **TLS (A4).**
+  - Проверка включена по умолчанию, в том числе для legacy-файлов.
+  - Отключается через `VIYA_VERIFY_TLS=false` или флаг `--insecure`, с предупреждением.
+  - Ошибка SSL выводится понятно и с подсказкой про `VIYA_CA_BUNDLE`. Глобальный `disable_warnings` убран.
+- **A5 и B3.**
+  - A5: форма токена кодируется через `data=dict`.
+  - B3: таймаут на каждый запрос. Повторы (3, backoff) только для идемпотентных GET и токена при ошибках соединения и 502/503/504; POST/PUT/DELETE не повторяются.
+- **Пакет и CLI.**
+  - Дистрибутив `viya-deploy`, console scripts `viya-deploy` и `aml-deploy`.
+  - Импортируемый пакет остаётся `amldeploy`: переименование дало бы много изменений без пользы для пользователя; решение записано.
+  - Лаунчеры `bin/viya-deploy` (новый) и `bin/aml-deploy` (совместимость). `bootstrap.sh` пишет `bin/viya-deploy.config` и читает старый `bin/aml-deploy.config`.
+  - Флаг `--root` — алиас `--custom-config-root`.
+- **Audit-лог.** `logs/deploy.log`; если на сервере уже есть `logs/aml_deploy.log` — пишем в него.
+- **AML-пример.** `config.yaml` и `config.schema.yaml` из корня переезжают в `examples/aml/jobs/`, рядом `examples/aml/deploy.yaml`. Схема по умолчанию — в пакете (package data в pyproject).
+- **Исполнители.**
+  - A — подключение к Viya: `env_file.py`, `viya/client.py`, строки создания клиента в `viya/deploy.py`, `--insecure` в `cli._add_common`, в `settings.py` только `env_file_path` и `insecure`.
+  - B — проектный конфиг и формат: новый `project_config.py`, `legacy.py`, `version.py`, `archive.py`, `build.py`, `viya/config/loader.py`, `viya/job_requests.py`, `viya/orphans.py`, `viya/scheduler.py`, остальной `viya/deploy.py`, остальной `settings.py`, `cli.py` кроме `_add_common`, схема в пакете, `examples/aml`.
+  - C (после A и B) — упаковка, лаунчеры, bootstrap, README и architecture, миграция, финальная проверка критерия grep.
 
 ### [ ] Фаза 2: Деплой любого контента — отчёты и файлы (пункт 1)
 - **Предварительный шаг (владелец, ~20 мин).** По скрипту агента снять на 3.5 GET-ответы с заголовками (ETag, Content-Type): один отчёт и его `/content`, один файл, `members` папки. Секреты вычистить. Эти ответы станут fixtures для unit-тестов. Без них фаза закрывается только как «по спецификации Viya 4».
@@ -223,7 +277,8 @@
 - Использованные лимиты: фаза 0, 4 сабагента параллельно.
 - 2026-11-19: фаза 0 закоммичена, проверено offline (подробности в разделе фазы). Активных агентов нет.
 - Окружение песочницы для 3.8: `uv` в `~/.local`, venv `/tmp/v38` (CPython 3.8.20, pytest 8.3.5, requests 2.32.3, PyYAML 6.0.2, jsonschema 4.23.0, requests-mock 1.12.1). `/tmp` не переживает перезапуск, venv придётся пересоздать.
-- Следующий шаг: фаза 1 (универсальное ядро).
+- 2026-11-19: фаза 1 закоммичена, проверено offline. Активных агентов нет.
+- Следующий шаг: фаза 2 (отчёты и файлы). Нужен предварительный шаг владельца — GET-ответы Viya 3.5 для fixtures; до его получения фаза 2 идёт по спецификации Viya 4 и закрывается с этой пометкой.
 
 ## Итоговая приёмка
 - [ ] Все одобренные фазы и критерии выполнены

@@ -2,13 +2,17 @@
 таймауты и повторы B3, имя env-файла, флаг --insecure)."""
 import base64
 import os
+import socket
 import subprocess
 import sys
+import threading
 import warnings
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
 import pytest
 import requests
+from urllib3.util.retry import Retry
 
 from amldeploy import env_file
 from amldeploy.settings import resolve_settings
@@ -342,13 +346,180 @@ def test_session_retry_policy_only_get(requests_mock):
             assert not retry._is_method_retryable(method)
 
 
-def test_api_post_not_retried(requests_mock):
-    _token_ok(requests_mock)
-    client = ViyaClient.from_env(dict(NEW_ENV), log=_quiet)
-    requests_mock.post(f"{URL}/c", [{"status_code": 503}, {"json": {}}])
+# ---------------------------------------------------------------- B3 на настоящем HTTP-сервере
+# requests_mock подменяет адаптер целиком, поэтому urllib3 Retry в нём не работает. Политика повторов
+# проверяется на локальном http.server: считаем фактические запросы и попытки соединения.
+
+class _CountingHandler(BaseHTTPRequestHandler):
+    """Токен — token_status (по умолчанию 200), прочие пути — всегда 503."""
+
+    def log_message(self, *_args):
+        pass
+
+    def _reply(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        srv = self.server
+        srv.hits.append((self.command, self.path))
+        if self.path.startswith("/SASLogon"):
+            status, body = srv.token_status, b'{"access_token": "t"}'
+        else:
+            status, body = 503, b"{}"
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_GET = do_POST = do_PUT = do_DELETE = _reply
+
+
+@pytest.fixture
+def no_proxy_env(monkeypatch):
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+
+
+@pytest.fixture
+def no_backoff(monkeypatch, no_sleep):
+    """Без пауз: и внешнего цикла (client._sleep), и urllib3 Retry."""
+    monkeypatch.setattr(Retry, "sleep", lambda self, response=None: None)
+
+
+@pytest.fixture
+def local_server(no_proxy_env):
+    server = HTTPServer(("127.0.0.1", 0), _CountingHandler)
+    server.hits = []
+    server.token_status = 200
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    server.url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def _real_client(server):
+    client = ViyaClient.from_env(dict(NEW_ENV, VIYA_URL=server.url), log=_quiet)
+    server.hits.clear()
+    return client
+
+
+def test_real_server_get_retried_on_503(local_server, no_backoff):
+    client = _real_client(local_server)
     with pytest.raises(requests.exceptions.HTTPError):
-        client.post_json("/c", {})
-    assert len([r for r in requests_mock.request_history if r.url.endswith("/c")]) == 1
+        client.get_json("/g")
+    assert local_server.hits == [("GET", "/g")] * 4  # 1 попытка + 3 повтора
+
+
+def test_real_server_api_post_not_retried_on_503(local_server, no_backoff):
+    client = _real_client(local_server)
+    with pytest.raises(requests.exceptions.HTTPError):
+        client.post_json("/p", {})
+    assert local_server.hits == [("POST", "/p")]
+
+
+@pytest.mark.parametrize("method", ["put", "delete"])
+def test_real_server_api_put_delete_not_retried_on_503(local_server, no_backoff, method):
+    client = _real_client(local_server)
+    with pytest.raises(requests.exceptions.HTTPError):
+        if method == "put":
+            client.put_json("/x", {}, "etag")
+        else:
+            client.delete("/x")
+    assert local_server.hits == [(method.upper(), "/x")]
+
+
+def test_real_server_token_503_at_most_4_attempts(local_server, no_backoff):
+    local_server.token_status = 503
+    with pytest.raises(requests.exceptions.HTTPError):
+        ViyaClient.from_env(dict(NEW_ENV, VIYA_URL=local_server.url), log=_quiet)
+    assert len(local_server.hits) == 4
+
+
+def test_token_connection_refused_at_most_4_attempts(monkeypatch, no_proxy_env, no_backoff):
+    import urllib3.connection
+    attempts = []
+    orig = urllib3.connection.HTTPConnection._new_conn
+
+    def counting_new_conn(self):
+        attempts.append(1)
+        return orig(self)
+
+    monkeypatch.setattr(urllib3.connection.HTTPConnection, "_new_conn", counting_new_conn)
+    url = f"http://127.0.0.1:{_free_port()}"
+    with pytest.raises(requests.exceptions.ConnectionError):
+        ViyaClient.from_env(dict(NEW_ENV, VIYA_URL=url), log=_quiet)
+    assert 1 < len(attempts) <= 4, f"попыток соединения при получении токена: {len(attempts)}"
+
+
+# ---------------------------------------------------------------- A4: verify сессии сильнее окружения
+
+@pytest.fixture
+def env_ca_bundles(monkeypatch, tmp_path):
+    """REQUESTS_CA_BUNDLE/CURL_CA_BUNDLE в окружении (requests при trust_env берёт их сам)."""
+    env_ca = tmp_path / "env-ca.pem"
+    env_ca.write_text("env", encoding="utf-8")
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(env_ca))
+    monkeypatch.setenv("CURL_CA_BUNDLE", str(env_ca))
+    return str(env_ca)
+
+
+@pytest.mark.parametrize("case", ["default", "ca_bundle", "insecure"])
+def test_session_verify_wins_over_env_ca_bundle(requests_mock, env_ca_bundles, tmp_path, case):
+    env = dict(NEW_ENV)
+    insecure = False
+    expected = True
+    if case == "ca_bundle":
+        ca = tmp_path / "viya-ca.pem"
+        ca.write_text("viya", encoding="utf-8")
+        env["VIYA_CA_BUNDLE"] = str(ca)
+        expected = str(ca)
+    elif case == "insecure":
+        insecure = True
+        expected = False
+    _token_ok(requests_mock)
+    requests_mock.get(f"{URL}/items", [
+        {"json": {"items": [1], "links": [{"rel": "next", "uri": "/items?start=1"}]}},
+        {"json": {"items": [2], "links": []}},
+    ])
+    requests_mock.post(f"{URL}/c", json={})
+    client = ViyaClient.from_env(env, insecure=insecure, log=_quiet)
+    assert client.get_all_items("/items") == [1, 2]
+    client.post_json("/c", {})
+    verifies = [r.verify for r in requests_mock.request_history]
+    assert len(verifies) == 4
+    assert verifies == [expected] * 4, verifies  # токен, обе страницы, POST
+    merged = client.session.merge_environment_settings(f"{URL}/x", {}, None, None, None)
+    assert merged["verify"] == expected
+
+
+def test_env_proxy_still_used(monkeypatch):
+    """Прокси из окружения остаётся рабочим — из окружения не берётся только verify."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.local:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    session = client_mod.build_session(True)
+    merged = session.merge_environment_settings(f"{URL}/x", {}, None, None, None)
+    assert merged["proxies"].get("https") == "http://proxy.local:3128"
+
+
+def test_explicit_request_verify_still_respected(env_ca_bundles):
+    session = client_mod.build_session(True)
+    merged = session.merge_environment_settings(f"{URL}/x", {}, None, False, None)
+    assert merged["verify"] is False
 
 
 # ---------------------------------------------------------------- settings: имя env-файла и insecure

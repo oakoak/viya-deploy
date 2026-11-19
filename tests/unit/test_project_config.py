@@ -132,6 +132,11 @@ def test_explicit_null_jobs_schema_allowed():
     ("project: 'a b'\n", "project"),
     ("default_timezone: 3\n", "default_timezone"),
     ("default_timezone: ''\n", "default_timezone"),
+    # '$' в re.match пропускает завершающий '\n' — нужен полный матч
+    ('managed_by: "deploy_job\\n"\n', "managed_by"),
+    ("managed_by: |\n  deploy_job\n", "managed_by"),
+    ('project: "x\\n"\n', "project"),
+    ('content_dirs: [jobs, "env\\n"]\n', "content_dirs"),
 ])
 def test_invalid_values_rejected(text, match):
     with pytest.raises(ProjectConfigError, match=match):
@@ -144,10 +149,30 @@ def test_error_names_source():
 
 
 def test_unknown_timezone_rejected():
-    if project_config._available_timezones is None:
+    if project_config.known_timezones() is None:
         pytest.skip("нет zoneinfo (Python 3.8 без backports) — проверка timezone мягкая")
     with pytest.raises(ProjectConfigError, match="default_timezone"):
         project_config.load_text("default_timezone: Mars/Olympus\n")
+
+
+def test_empty_timezone_db_means_check_unavailable(monkeypatch):
+    """Windows без tzdata: available_timezones() == set() — проверка недоступна, а не «всё неизвестно»."""
+    monkeypatch.setattr(project_config, "_available_timezones", lambda: set())
+    assert project_config.load_text("default_timezone: Europe/Moscow\n").default_timezone == "Europe/Moscow"
+    assert project_config.known_timezones() is None
+
+
+def test_missing_zoneinfo_means_check_unavailable(monkeypatch):
+    monkeypatch.setattr(project_config, "_available_timezones", None)
+    assert project_config.load_text("default_timezone: Mars/Olympus\n").default_timezone == "Mars/Olympus"
+    assert project_config.known_timezones() is None
+
+
+def test_known_timezones_used_when_available(monkeypatch):
+    monkeypatch.setattr(project_config, "_available_timezones", lambda: {"UTC"})
+    assert project_config.known_timezones() == {"UTC"}
+    with pytest.raises(ProjectConfigError, match="default_timezone"):
+        project_config.load_text("default_timezone: Europe/Moscow\n")
 
 
 def test_invalid_yaml_rejected():

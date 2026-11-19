@@ -4,17 +4,20 @@ SAS Viya REST-клиент: авторизация (OAuth password grant) + HTTP
 Инициализация ленивая: клиент создаётся только когда команда реально идёт в Viya
 (deploy / release / switch без --no-viya). Импорт модуля сайд-эффектов не имеет.
 
-Все запросы идут через один requests.Session (пул соединений, verify, повторы).
+API-запросы идут через один requests.Session (пул соединений, verify, повторы); получение токена —
+через его копию без urllib3 Retry (см. _token_session).
 - TLS (A4): проверка включена по умолчанию; VIYA_CA_BUNDLE задаёт свой CA; отключается только явно
   (VIYA_VERIFY_TLS=false или --insecure) с громким предупреждением. Глобального
   urllib3.disable_warnings нет: InsecureRequestWarning подавляется только внутри запросов этой
-  сессии, когда проверка отключена явно.
+  сессии, когда проверка отключена явно. verify берётся только из сессии: REQUESTS_CA_BUNDLE /
+  CURL_CA_BUNDLE окружения его не перекрывают (прокси из окружения работают как обычно).
 - Токен (A5): форма передаётся через data=dict, поэтому пароль с & = + % # кодируется корректно.
   client_id/secret — из env (дефолт env_file.DEFAULT_CLIENT_ID, без секрета), Basic-авторизация.
 - Сеть (B3): таймаут VIYA_TIMEOUT на каждый запрос. Повторы (3, экспоненциальная пауза) при ошибках
-  соединения и 502/503/504 — только для GET (urllib3 Retry на адаптере) и для получения токена
-  (отдельный цикл в fetch_token). API-запросы POST/PUT/DELETE на 5xx не повторяются (urllib3
-  повторяет любой метод только при ошибке УСТАНОВКИ соединения, когда запрос ещё не отправлен).
+  соединения и 502/503/504 — для GET (urllib3 Retry на адаптере) и для получения токена (только цикл
+  в fetch_token, итого не более 4 попыток). API-запросы POST/PUT/DELETE при ответах сервера
+  (включая 5xx) не повторяются; при ошибке УСТАНОВКИ соединения (запрос ещё не отправлен) urllib3
+  повторяет любой метод — это безопасно.
 """
 import base64
 import os
@@ -24,6 +27,7 @@ import warnings
 import requests
 import urllib3
 from requests.adapters import HTTPAdapter
+from requests.sessions import merge_setting
 from urllib3.util.retry import Retry
 
 from amldeploy.env_file import KEY_VIYA_CA_BUNDLE, KEY_VIYA_VERIFY_TLS, viya_connection
@@ -37,8 +41,18 @@ _sleep = time.sleep  # подменяется в тестах
 
 
 class _Session(requests.Session):
-    """Session, которая при отключённой проверке TLS подавляет InsecureRequestWarning только на время своих
-    запросов (а не глобально на весь процесс)."""
+    """Session, которая:
+    - берёт verify только из себя (или из явного verify= запроса), но не из окружения: requests при
+      trust_env подставляет REQUESTS_CA_BUNDLE/CURL_CA_BUNDLE поверх session.verify, и тогда
+      VIYA_CA_BUNDLE, VIYA_VERIFY_TLS=false и --insecure молча игнорировались бы. Прокси, .netrc и
+      прочие настройки окружения по-прежнему применяются;
+    - при отключённой проверке TLS подавляет InsecureRequestWarning только на время своих запросов
+      (а не глобально на весь процесс)."""
+
+    def merge_environment_settings(self, url, proxies, stream, verify, cert):
+        settings = super().merge_environment_settings(url, proxies, stream, verify, cert)
+        settings["verify"] = merge_setting(verify, self.verify)
+        return settings
 
     def request(self, *args, **kwargs):
         if self.verify is False:
@@ -75,17 +89,33 @@ def _resolve_verify(conn, insecure, log):
     return True
 
 
-def build_session(verify):
-    session = _Session()
-    session.verify = verify
-    adapter = HTTPAdapter(max_retries=_make_retry())
+def _mount(session, retries):
+    adapter = HTTPAdapter(max_retries=retries)
     session.mount("https://", adapter)
     session.mount("http://", adapter)
     return session
 
 
+def build_session(verify):
+    session = _Session()
+    session.verify = verify
+    return _mount(session, _make_retry())
+
+
+def _token_session(session):
+    """Та же конфигурация (verify, cert, proxies, trust_env), но адаптер без urllib3 Retry: повторы
+    получения токена делает только цикл fetch_token, иначе попытки перемножались бы (до 16)."""
+    token_session = _Session()
+    token_session.verify = session.verify
+    token_session.cert = session.cert
+    token_session.proxies = dict(session.proxies)
+    token_session.trust_env = session.trust_env
+    return _mount(token_session, 0)  # requests: Retry(0, read=False) — без повторов
+
+
 def fetch_token(conn, session):
-    """OAuth password grant. Повторы при ошибке соединения и 502/503/504; SSL-ошибка — с подсказкой."""
+    """OAuth password grant. Не более 1 + RETRY_TOTAL попыток при ошибке соединения/таймауте и
+    502/503/504 (повторы только здесь, адаптер токен-запроса без Retry); SSL-ошибка — с подсказкой."""
     basic = base64.b64encode(f"{conn.client_id}:{conn.client_secret}".encode("utf-8")).decode("ascii")
     headers = {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -94,10 +124,15 @@ def fetch_token(conn, session):
     }
     data = {"grant_type": "password", "username": conn.user, "password": conn.password}
     url = f"{conn.url}/SASLogon/oauth/token"
+    with _token_session(session) as token_session:
+        return _fetch_token_loop(conn, token_session, url, headers, data)
+
+
+def _fetch_token_loop(conn, token_session, url, headers, data):
     attempt = 0
     while True:
         try:
-            resp = session.post(url, headers=headers, data=data, timeout=conn.timeout)
+            resp = token_session.post(url, headers=headers, data=data, timeout=conn.timeout)
         except requests.exceptions.SSLError as e:
             raise RuntimeError(
                 f"Ошибка TLS при подключении к {conn.url}: {e}. Сертификат Viya не прошёл проверку. "
