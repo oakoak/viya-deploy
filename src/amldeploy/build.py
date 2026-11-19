@@ -12,6 +12,7 @@ import subprocess
 
 from amldeploy import archive
 from amldeploy import audit_log
+from amldeploy import names
 
 
 def _git(args, repo_root):
@@ -28,7 +29,14 @@ def derive_build_name(git_ref, repo_root):
         raise RuntimeError(
             f"Не удалось определить имя ветки для '{git_ref}'. Задайте имя сборки явно (-n/--name)."
         )
-    return name.replace("/", "_")
+    build_name = name.replace("/", "_")
+    if not names.is_valid_build_name(build_name):
+        raise names.BuildNameError(
+            f"Имя ветки '{name}' даёт недопустимое имя сборки '{build_name}' "
+            f"(шаблон {names.BUILD_NAME_PATTERN}, '/' заменяется на '_'). "
+            f"Задайте имя сборки явно (-n/--name)."
+        )
+    return build_name
 
 
 def _validate_config(repo_root, git_ref, log):
@@ -49,7 +57,10 @@ def _validate_config(repo_root, git_ref, log):
 
 def run_build(repo_root, build_name=None, git_ref="HEAD", out_dir=None, log=print, settings=None):
     out_dir = out_dir or os.path.join(repo_root, "deploy", "dist")
-    build_name = build_name.replace("/", "_") if build_name else derive_build_name(git_ref, repo_root)
+    if build_name:
+        build_name = names.validate_build_name(build_name.replace("/", "_"), source="-n/--name")
+    else:
+        build_name = derive_build_name(git_ref, repo_root)
 
     commit = _git(["rev-parse", git_ref], repo_root)
     date_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

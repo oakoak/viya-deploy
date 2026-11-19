@@ -126,7 +126,7 @@ build-<name>.tar.gz
   current -> build/<name>            <- ОДИН относительный симлинк на всю активную сборку
   logs/
     aml_deploy.log                   <- audit-лог
-    deploy_report.json / .txt        <- отчёт последнего Viya-деплоя
+    deploy_report.json / .txt        <- отчёт последнего Viya-деплоя (dry-run: deploy_report.dry-run.*)
 ```
 
 Пути, по которым код читает данные активной сборки (`settings.py`):

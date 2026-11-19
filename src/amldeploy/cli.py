@@ -52,11 +52,14 @@ def build_parser():
     ps = sub.add_parser("switch", help="переключиться на распакованную сборку")
     ps.add_argument("name")
     ps.add_argument("--no-viya", action="store_true", help="не передеплоивать job'ы/расписания в Viya")
+    ps.add_argument("--dry-run", action="store_true",
+                    help="ничего не менять: проверить сборку, Viya-шаг в dry-run на её конфиге")
 
     pr = sub.add_parser("release", help="распаковать архив, переключить симлинки, задеплоить Viya")
     pr.add_argument("archive")
     pr.add_argument("--no-viya", action="store_true", help="не деплоить job'ы/расписания в Viya")
-    pr.add_argument("--dry-run", action="store_true", help="Viya-шаг: показать, ничего не меняя")
+    pr.add_argument("--dry-run", action="store_true",
+                    help="ничего не менять на диске: проверить архив и конфиг из него, Viya-шаг в dry-run")
 
     pd = sub.add_parser("deploy", help="только деплой job'ов/расписаний в Viya по текущему jobs/config.yaml")
     pd.add_argument("--dry-run", action="store_true")
@@ -66,10 +69,15 @@ def build_parser():
     return p
 
 
-def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False):
+def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
+              config_path=None, schema_path=None):
     from amldeploy.viya import deploy as viya_deploy
+    kwargs = {}
+    if config_path:  # иначе deploy.run берёт конфиг активной сборки (custom_config/current/jobs)
+        kwargs = {"config_path": config_path, "schema_path": schema_path}
     report = viya_deploy.run(
-        settings, dry_run=dry_run, allow_delete=allow_delete, allow_delete_orphans=allow_delete_orphans
+        settings, dry_run=dry_run, allow_delete=allow_delete, allow_delete_orphans=allow_delete_orphans,
+        **kwargs
     )
     return 1 if report.summary["failed"] else 0
 
@@ -87,16 +95,30 @@ def main(argv=None):
         return 0
 
     if args.command == "switch":
-        release_mod.switch_to_build(settings, args.name)
+        release_mod.switch_to_build(settings, args.name, dry_run=args.dry_run)
         if args.no_viya:
             return 0
+        if args.dry_run:
+            # симлинк не переключён — смотрим конфиг целевой сборки, а не текущей
+            jobs_dir = os.path.join(settings.build_root, args.name, "jobs")
+            return _run_viya(settings, dry_run=True,
+                             config_path=os.path.join(jobs_dir, "config.yaml"),
+                             schema_path=os.path.join(jobs_dir, "config.schema.yaml"))
         return _run_viya(settings)
 
     if args.command == "release":
+        if args.dry_run:
+            viya_step = None
+            if not args.no_viya:
+                def viya_step(config_path, schema_path):
+                    return _run_viya(settings, dry_run=True,
+                                     config_path=config_path, schema_path=schema_path)
+            _name, rc = release_mod.dry_run_archive(settings, args.archive, viya_step=viya_step)
+            return rc
         release_mod.deploy_archive(settings, args.archive)
         if args.no_viya:
             return 0
-        return _run_viya(settings, dry_run=args.dry_run)
+        return _run_viya(settings)
 
     if args.command == "deploy":
         return _run_viya(

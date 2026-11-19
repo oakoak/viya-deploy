@@ -8,9 +8,14 @@ def test_default_paths_relative_to_root(tmp_path):
     s = resolve_settings(custom_config_root=root)
     assert s.env_file_path == os.path.join(s.root, "aml-deploy.env")
     assert s.build_root == os.path.join(s.root, "build")
-    assert s.jobs_config_path == os.path.join(s.root, "jobs", "config.yaml")
-    assert s.jobs_schema_path == os.path.join(s.root, "jobs", "config.schema.yaml")
+    # env/ и jobs/ читаются через единый симлинк current -> build/<name>
+    assert s.current_link == os.path.join(s.root, "current")
+    assert s.env_path == os.path.join(s.root, "current", "env")
+    assert s.jobs_path == os.path.join(s.root, "current", "jobs")
+    assert s.jobs_config_path == os.path.join(s.root, "current", "jobs", "config.yaml")
+    assert s.jobs_schema_path == os.path.join(s.root, "current", "jobs", "config.schema.yaml")
     assert s.logs_dir == os.path.join(s.root, "logs")
+    assert s.audit_log_path == os.path.join(s.root, "logs", "aml_deploy.log")
 
 
 def test_env_file_override(tmp_path):

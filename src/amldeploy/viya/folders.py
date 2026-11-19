@@ -36,31 +36,43 @@ def create_subfolder(client, parent_uri, name):
     return client.post_json("/folders/folders", {"name": name, "type": "folder"}, params={"parentFolderUri": parent_uri})
 
 
-def ensure_folder_path(client, path, log=print):
-    """Убеждается, что вся цепочка папок по абсолютному пути существует, создавая отсутствующие уровни."""
+FOLDER_EXISTS = "exists"
+FOLDER_CREATED = "created"
+FOLDER_WOULD_CREATE = "would_create"
+
+
+def resolve_folder_path(client, path, dry_run=False, log=print):
+    """Найти цепочку папок по абсолютному пути; недостающие уровни создать (не в dry-run).
+
+    Возвращает (folder_uri, action), action: exists | created | would_create.
+    В dry-run при отсутствии любого уровня folder_uri = None, ничего не создаётся, и глубже
+    отсутствующего уровня запросы не идут (у несуществующей папки нет uri, читать в ней нечего)."""
     segments = [s for s in path.strip("/").split("/") if s]
     if not segments:
         raise ValueError("путь к папке не может быть пустым")
 
-    first, rest = segments[0], segments[1:]
-    sub = get_root_level_folder(client, first)
-    if sub is None:
-        log(f"[folder] '{first}' не найдена, создаю...")
-        sub = create_root_level_folder(client, first)
-    else:
-        log(f"[folder] '{first}' уже существует (id={sub['id']})")
-    current_uri = f"/folders/folders/{sub['id']}"
-
-    for seg in rest:
-        sub = get_subfolder(client, current_uri, seg)
-        if sub is None:
-            log(f"[folder] '{seg}' не найдена, создаю...")
-            sub = create_subfolder(client, current_uri, seg)
-        else:
+    action = FOLDER_EXISTS
+    current_uri = None
+    for idx, seg in enumerate(segments):
+        sub = get_root_level_folder(client, seg) if current_uri is None else get_subfolder(client, current_uri, seg)
+        if sub is not None:
             log(f"[folder] '{seg}' уже существует (id={sub['id']})")
+        elif dry_run:
+            missing = "/" + "/".join(segments[:idx + 1])
+            log(f"[dry-run] папка '{missing}' не найдена, будет создана (вместе с вложенными уровнями пути '{path}')")
+            return None, FOLDER_WOULD_CREATE
+        else:
+            log(f"[folder] '{seg}' не найдена, создаю...")
+            sub = create_root_level_folder(client, seg) if current_uri is None else create_subfolder(client, current_uri, seg)
+            action = FOLDER_CREATED
         current_uri = f"/folders/folders/{sub['id']}"
 
-    return current_uri
+    return current_uri, action
+
+
+def ensure_folder_path(client, path, log=print):
+    """Убеждается, что вся цепочка папок по абсолютному пути существует, создавая отсутствующие уровни."""
+    return resolve_folder_path(client, path, dry_run=False, log=log)[0]
 
 
 def get_folder_members(client, folder_uri):

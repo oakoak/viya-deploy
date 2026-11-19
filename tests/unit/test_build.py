@@ -4,12 +4,14 @@ import subprocess
 import pytest
 
 from amldeploy import archive, build
+from amldeploy.version import FORMAT_VERSION
 
-# Реальная схема из репозитория — build валидирует config.yaml именно против неё.
-_REPO_SCHEMA = os.path.join(os.path.dirname(__file__), "..", "..", "..", "jobs", "config.schema.yaml")
+# Реальная схема из корня репозитория — build валидирует config.yaml именно против неё.
+# Временный git-репо тест строит сам (tmp_path), от раскладки рабочей копии не зависит.
+_REPO_SCHEMA = os.path.join(os.path.dirname(__file__), "..", "..", "config.schema.yaml")
 
-VALID_CONFIG = """\
-version: 1
+VALID_CONFIG = f"""\
+version: {FORMAT_VERSION}
 root_folder_path: /Environment
 modules:
   - folder_name: M
@@ -77,8 +79,9 @@ def test_build_name_slash_becomes_underscore(tmp_path):
 
 
 def test_build_fails_on_config_version_mismatch(tmp_path):
-    # config.version=2, а FORMAT_VERSION инструмента=1 -> build падает ДО упаковки
-    bad = VALID_CONFIG.replace("version: 1", "version: 2")
+    # config.version != FORMAT_VERSION инструмента -> build падает ДО упаковки
+    bad = VALID_CONFIG.replace(f"version: {FORMAT_VERSION}", f"version: {FORMAT_VERSION + 1}")
+    assert bad != VALID_CONFIG
     repo = str(tmp_path / "repo")
     _init_repo(repo, config_text=bad)
     out = str(tmp_path / "dist")

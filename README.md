@@ -83,7 +83,7 @@ bin/aml-deploy deploy --allow-delete --allow-delete-orphans  # с удалени
 - `release --dry-run` относится **только** к шагу Viya: архив всё равно распаковывается, а `current` переключается. Для просмотра без изменений используйте `deploy --dry-run` на уже активной сборке. Даже в dry-run недостающие папки в Viya создаются.
 - Повторный `release` архива с тем же именем перезаписывает каталог `build/<имя>`, в том числе активный.
 - Флаги удаления есть только у `deploy`. `switch` и `release` ничего в Viya не удаляют.
-- Если в Viya-отчёте есть ошибки, код возврата равен 1. Отчёт: `custom_config/logs/deploy_report.{json,txt}`, журнал действий: `custom_config/logs/aml_deploy.log`.
+- Если в Viya-отчёте есть ошибки, код возврата равен 1. Отчёт: `custom_config/logs/deploy_report.{json,txt}` (для `--dry-run` — `deploy_report.dry-run.{json,txt}`), журнал действий: `custom_config/logs/aml_deploy.log`.
 - SAS-код должен ссылаться на активную сборку через `custom_config/current/env`.
 
 ## Реквизиты Viya: aml-deploy.env

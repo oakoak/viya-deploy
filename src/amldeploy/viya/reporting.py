@@ -4,16 +4,22 @@ import os
 
 
 class Report:
-    def __init__(self):
+    def __init__(self, dry_run=False):
+        self.dry_run = dry_run
         self.modules = []  # [{folder_name, jobs: [...]}]
+        # в dry-run definition_action остаётся created/updated/skipped («что будет сделано»),
+        # а действия расписаний — would_* (см. scheduler.ensure / deploy._reconcile_schedule)
         self.summary = {
             "created": 0, "updated": 0, "skipped": 0, "failed": 0,
             "schedule_created": 0, "schedule_updated": 0, "schedule_skipped": 0, "schedule_removed": 0,
+            "schedule_would_create": 0, "schedule_would_update": 0, "schedule_would_remove": 0,
         }
+        self.folders = {}              # folder_name -> {path, action: exists|created|would_create}
         self.unexpected_members = {}   # folder_name -> [member summary]
         self.empty_folders = {}        # folder_name -> [member summary]
         self.orphans = None            # dict из orphans.analyze()
         self.deleted = []              # что реально удалили в этом прогоне (allow_delete)
+        self.would_delete = []         # что было бы удалено (dry-run + allow_delete/allow_delete_orphans)
 
     def _module(self, folder_name):
         for m in self.modules:
@@ -22,6 +28,10 @@ class Report:
         m = {"folder_name": folder_name, "jobs": []}
         self.modules.append(m)
         return m
+
+    def set_folder(self, folder_name, path, action):
+        self._module(folder_name)
+        self.folders[folder_name] = {"path": path, "action": action}
 
     def add_job_result(self, folder_name, job_name, definition_action, schedule_action=None, error=None):
         entry = {"job_name": job_name, "definition_action": definition_action, "schedule_action": schedule_action, "error": error}
@@ -48,20 +58,31 @@ class Report:
     def add_deleted(self, kind, item):
         self.deleted.append({"kind": kind, "id": item.get("id"), "name": item.get("name")})
 
+    def add_would_delete(self, kind, item):
+        self.would_delete.append({"kind": kind, "id": item.get("id"), "name": item.get("name")})
+
     def to_dict(self):
         return {
+            "dry_run": self.dry_run,
+            "folders": self.folders,
             "summary": self.summary,
             "modules": self.modules,
             "unexpected_members": self.unexpected_members,
             "empty_folders": self.empty_folders,
             "orphans": self.orphans,
             "deleted": self.deleted,
+            "would_delete": self.would_delete,
         }
 
     def to_text(self):
         lines = []
+        if self.dry_run:
+            lines.append("\n=== DRY-RUN: изменения в Viya НЕ применялись, ниже — что будет сделано ===")
         for module in self.modules:
             lines.append(f"\n--- Модуль '{module['folder_name']}' ---")
+            folder = self.folders.get(module["folder_name"])
+            if folder:
+                lines.append(f"  папка {folder['path']}: {folder['action']}")
             for job in module["jobs"]:
                 if job["error"]:
                     lines.append(f"  [{job['job_name']}] ОШИБКА: {job['error']}")
@@ -96,6 +117,11 @@ class Report:
         if self.deleted:
             lines.append("\n--- Удалено в этом прогоне ---")
             for d in self.deleted:
+                lines.append(f"  {d['kind']}: {d['name']} (id={d['id']})")
+
+        if self.would_delete:
+            lines.append("\n--- Будет удалено (dry-run) ---")
+            for d in self.would_delete:
                 lines.append(f"  {d['kind']}: {d['name']} (id={d['id']})")
 
         lines.append("\n=== Summary ===")

@@ -5,7 +5,7 @@ import pytest
 from amldeploy.version import FORMAT_VERSION
 from amldeploy.viya.config import loader
 
-_SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "..", "jobs", "config.schema.yaml")
+_SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.schema.yaml")
 with open(_SCHEMA_PATH, "r", encoding="utf-8") as _f:
     SCHEMA_TEXT = _f.read()
 
@@ -97,6 +97,7 @@ modules:
         _load(dup)
 
 
+@pytest.mark.skipif(loader._available_timezones is None, reason="без zoneinfo (Python 3.8) timezone не проверяется строго")
 def test_unknown_timezone_raises():
     bad = VALID.replace('at: "03:00"', 'at: "03:00"\n          timezone: Mars/Phobos')
     with pytest.raises(RuntimeError, match="timezone"):
