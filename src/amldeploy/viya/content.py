@@ -15,18 +15,30 @@ Reconcile отчётов VA и файлов SAS Content из дерева conten
   Заливается content.json из сборки как есть (Q3: без подмены источников).
 Файл:
 - нет -> POST /files/files?parentFolderUri=<папка>, тело — байты, Content-Type — из дерева (расширение или
-  *.meta.yaml), имя — Content-Disposition;
+  *.meta.yaml), имя — Content-Disposition. Если Viya создала файл под другим именем — созданный файл удаляется,
+  объект — ошибка;
 - есть -> GET content (байты + ETag, тот же, что у метаданных файла), сравнение sha256; при отличии PUT content
-  с If-Match.
+  с If-Match. Сравниваются ТОЛЬКО байты: смена content_type (расширение, *.meta.yaml) при тех же байтах файл не
+  обновляет — новый Content-Type уйдёт с ближайшим изменением содержимого (или удалите файл в Viya).
+- член папки с нашим именем, но со служебным typeDefName (не "file" и не пусто, например file_jobForm) —
+  ошибка объекта: такой файл не перезаписывается.
+
+Члены папки: учитываются только type=child (нет поля — child); ярлыки (type=reference) не ищутся как наши
+объекты и не удаляются, а показываются в отчёте (content_kept).
 
 Конкурентный доступ: нет ETag на GET -> ошибка, PUT без If-Match не отправляется. 428 -> ошибка. 412 ->
 перечитать и сравнить заново: уже совпадает -> skipped; отличается -> ОДИН повтор с новым ETag (чужая правка
 при этом перезаписывается — это отмечается в note отчёта); повторный 412 -> ошибка, без перезаписи.
 
-Владение: удаляются только отчёты и файлы в папках managed_folders из deploy.yaml, которых нет в сборке, и
-только с --allow-delete (в dry-run — would_delete). Члены-файлы с typeDefName (file_jobForm, file_jobPrompts и
-любые другие — служебные файлы джобов) не удаляются никогда; job definitions и папки этот шаг не трогает.
+Владение: удаляются только отчёты и обычные файлы (typeDefName нет или "file" — его Files API ставит сам при
+POST) в папках managed_folders из deploy.yaml, которых нет в сборке, и только с --allow-delete (в dry-run —
+would_delete). Файлы со служебным typeDefName (file_jobForm, file_jobPrompts и любые другие) и ярлыки не
+удаляются никогда — они в отчёте с пометкой (content_kept); job definitions и папки этот шаг не трогает.
+Отчёты и файлы в папках модулей джобов вне managed_folders — только информационно (module_folder_content).
 В dry-run ни одного изменяющего запроса; отсутствующие папки не создаются, объекты в них — created.
+
+Ошибки (requests.RequestException, PreconditionFailed, RuntimeError, ValueError) ловятся на уровне объекта,
+папки и шага целиком (deploy.py) и пишутся в report (failed -> ненулевой код возврата).
 """
 import hashlib
 import json
@@ -40,6 +52,8 @@ from amldeploy.viya.client import PreconditionFailed
 REPORT_MEDIA = "application/vnd.sas.report+json"
 REPORT_CONTENT_MEDIA = "application/vnd.sas.report.content+json"
 FILE_META_ACCEPT = "application/json"
+# ошибки, которые шаг content переводит в report.failed (объект, папка, шаг целиком)
+ERRORS = (requests.RequestException, PreconditionFailed, RuntimeError, ValueError)
 CONTENT_KINDS = ("report", "file")
 _OBJECT_PREFIX = {"report": "/reports/reports/", "file": "/files/files/"}
 
@@ -70,11 +84,26 @@ def content_disposition(name):
     return value
 
 
+def error_text(e):
+    """Текст ошибки для отчёта."""
+    if isinstance(e, requests.HTTPError) and e.response is not None:
+        return f"HTTP {e.response.status_code}: {e.response.text[:500]}"
+    if isinstance(e, requests.RequestException):
+        return f"{type(e).__name__}: {e}"
+    return str(e)
+
+
 def find_member(client, folder_uri, kind, name):
-    """Член папки нужного типа с точным именем; ошибка, если таких несколько."""
+    """Член папки (type=child) нужного типа с точным именем; ошибка, если таких несколько или это файл со
+    служебным typeDefName (его не перезаписываем)."""
     flt = filters.and_(filters.eq("name", name), filters.eq("contentType", kind))
     items = [m for m in client.get_all_items(f"{folder_uri}/members", params={"filter": flt})
-             if folders.member_kind(m) == kind and m.get("name") == name]
+             if folders.member_kind(m) == kind and m.get("name") == name and folders.is_child(m)]
+    service = [m for m in items if folders.is_job_service_file(m)]
+    if service:
+        raise RuntimeError(f"в папке {folder_uri} файл '{name}' — служебный (typeDefName="
+                           f"{folders.service_type(service[0])}, {folders.member_uri(service[0])}); не перезаписываю. "
+                           f"Переименуйте файл в content/ или уберите служебный файл в Viya")
     if len(items) > 1:
         raise RuntimeError(f"в папке {folder_uri} несколько объектов типа {kind} с именем '{name}': "
                            f"{[m.get('uri') for m in items]}")
@@ -149,9 +178,8 @@ def deploy_report(client, folder_uri, item, dry_run=False, log=print):
         uri = f"/reports/reports/{resp.json()['id']}"
         try:
             _put_report_content(client, uri, item.data, None)  # первый PUT content после POST — без If-Match
-        except (requests.HTTPError, RuntimeError) as e:
-            detail = e.response.text if isinstance(e, requests.HTTPError) else str(e)
-            raise RuntimeError(f"{label}: создан ({uri}), но content не залит: {detail}. Следующий деплой "
+        except ERRORS as e:
+            raise RuntimeError(f"{label}: создан ({uri}), но content не залит: {error_text(e)}. Следующий деплой "
                                f"обновит его штатно (If-Match)")
         log(f"[report] {label}: создан")
         return "created", None
@@ -183,7 +211,8 @@ def _put_file_content(client, uri, item, etag):
 
 
 def deploy_file(client, folder_uri, item, dry_run=False, log=print):
-    """(action, note): created | updated | skipped. Сравнение — sha256 байтов."""
+    """(action, note): created | updated | skipped. Сравнение — только sha256 байтов: смена content_type при тех
+    же байтах файл не обновляет."""
     label = f"файл '{item.name}'"
     member = find_member(client, folder_uri, "file", item.name) if folder_uri else None
     if member is None:
@@ -195,8 +224,14 @@ def deploy_file(client, folder_uri, item, dry_run=False, log=print):
                                         headers={"Content-Disposition": content_disposition(item.name)}))
         created = resp.json()
         if created.get("name") != item.name:
-            raise RuntimeError(f"{label}: Viya создала файл с именем {created.get('name')!r} "
-                               f"(/files/files/{created.get('id')}) — имя из Content-Disposition не принято")
+            uri = f"/files/files/{created.get('id')}"
+            try:
+                client.delete(uri)
+                cleanup_note = "созданный файл удалён"
+            except ERRORS as e:
+                cleanup_note = f"созданный файл удалить не удалось ({error_text(e)}) — удалите его вручную"
+            raise RuntimeError(f"{label}: Viya создала файл с именем {created.get('name')!r} ({uri}) — имя из "
+                               f"Content-Disposition не принято; {cleanup_note}")
         log(f"[file] {label}: создан ({item.content_type})")
         return "created", None
 
@@ -217,24 +252,51 @@ def _summary(member, kind):
             "createdBy": member.get("createdBy"), "modifiedTimeStamp": member.get("modifiedTimeStamp")}
 
 
+def _kept(member, kind, reason):
+    entry = _summary(member, kind)
+    entry["reason"] = reason
+    return entry
+
+
+REASON_REFERENCE = "ярлык (reference), не удаляется"
+REASON_NOT_MANAGED = "папка модуля джобов не в managed_folders — не удаляется, только информационно"
+
+
+def _service_reason(member):
+    return f"служебный файл (typeDefName={folders.service_type(member)}), не удаляется"
+
+
 def cleanup_folder(client, folder_uri, folder_rel, expected, report, allow_delete=False, dry_run=False, log=print):
-    """Отчёты и файлы управляемой папки, которых нет в сборке (expected — {(kind, name)}): в отчёт; с
-    allow_delete — удалить (dry-run: would_delete). Служебные файлы джобов (typeDefName) не трогаются."""
-    extra = []
+    """Отчёты и обычные файлы управляемой папки, которых нет в сборке (expected — {(kind, name)}): в отчёт; с
+    allow_delete — удалить (dry-run: would_delete). Ярлыки и файлы со служебным typeDefName не трогаются, а
+    попадают в отчёт с пометкой (content_kept)."""
+    extra, kept = [], []
     for member in folders.get_folder_members(client, folder_uri):
         kind = folders.member_kind(member)
-        if kind not in CONTENT_KINDS or folders.is_job_service_file(member):
+        if kind not in CONTENT_KINDS:
             continue
-        if (kind, member.get("name")) not in expected:
+        if not folders.is_child(member):
+            kept.append(_kept(member, kind, REASON_REFERENCE))
+        elif folders.is_job_service_file(member):
+            kept.append(_kept(member, kind, _service_reason(member)))
+        elif (kind, member.get("name")) not in expected:
             extra.append((kind, member))
+    report.set_content_kept(folder_rel, kept)
     report.set_content_unexpected(folder_rel, [_summary(m, k) for k, m in extra])
+    if kept:
+        log(f"[content] в управляемой папке '{folder_rel}' не удаляются: "
+            f"{[m['kind'] + ' ' + m['name'] + ' — ' + m['reason'] for m in kept]}")
     if not extra:
         return
     log(f"[content] в управляемой папке '{folder_rel}' нет в сборке: {[k + ' ' + m['name'] for k, m in extra]}")
     if not allow_delete:
         return
     for kind, member in extra:
-        uri = object_uri(member, kind)
+        try:
+            uri = object_uri(member, kind)
+        except RuntimeError as e:
+            report.add_content_result(kind, folder_rel, member.get("name"), None, error=str(e))
+            continue
         item = {"id": uri.rsplit("/", 1)[-1], "name": member.get("name")}
         if dry_run:
             log(f"[dry-run] {kind} '{member['name']}' в '{folder_rel}' будет удалён")
@@ -243,14 +305,22 @@ def cleanup_folder(client, folder_uri, folder_rel, expected, report, allow_delet
             continue
         try:
             client.delete(uri)
-        except requests.HTTPError as e:
-            log(f"[content] {kind} '{member['name']}': ОШИБКА удаления — {e.response.text}")
+        except ERRORS as e:
+            log(f"[content] {kind} '{member['name']}': ОШИБКА удаления — {error_text(e)}")
             report.add_content_result(kind, folder_rel, member["name"], None,
-                                      error=f"удаление {uri}: HTTP {e.response.status_code} {e.response.text[:300]}")
+                                      error=f"удаление {uri}: {error_text(e)[:300]}")
             continue
         log(f"[cleanup] {kind} '{member['name']}' в '{folder_rel}' удалён")
         report.add_content_result(kind, folder_rel, member["name"], "deleted")
         report.add_deleted(kind, item)
+
+
+def module_folder_content(members, expected_names):
+    """Отчёты и обычные файлы (type=child) папки модуля джобов вне managed_folders, которых нет в сборке, —
+    только для отчёта (content_kept): удалять их шаг не вправе. Служебные файлы джобов и ярлыки не показываются."""
+    return [_kept(m, folders.member_kind(m), REASON_NOT_MANAGED) for m in members
+            if folders.member_kind(m) in CONTENT_KINDS and folders.is_child(m)
+            and not folders.is_job_service_file(m) and m.get("name") not in expected_names]
 
 
 # ---------------------------------------------------------------- оркестрация
@@ -260,37 +330,53 @@ def _folder_path(root, rel):
     return f"{root}/{rel}" if rel else root
 
 
+def _record_error(report, kind, folder, name, e, log):
+    message = error_text(e)
+    log(f"[{kind}] '{name}': ОШИБКА — {message}")
+    report.add_content_result(kind, folder, name, None, error=message)
+
+
 def deploy(client, model, report, dry_run=False, allow_delete=False, log=print):
-    """Отчёты и файлы дерева content/ + уборка managed_folders. Ошибки отдельных объектов — в отчёт (failed),
-    остальные объекты обрабатываются дальше."""
+    """Отчёты и файлы дерева content/ + уборка managed_folders. Ошибки объекта и папки — в отчёт (failed),
+    остальные объекты и папки обрабатываются дальше. Ошибку шага целиком ловит вызывающий (deploy.py)."""
     tree = model.content
     if tree is None and not model.managed_folders:
         return
     root = model.root_folder_path.rstrip("/")
     log("\n--- Отчёты и файлы (content/) ---")
-    uris = {}
+    uris, failed_folders = {}, {}
     if tree is not None:
         for rel in sorted({r.folder for r in tree.reports} | {f.folder for f in tree.files}):
-            uris[rel] = folders.resolve_folder_path(client, _folder_path(root, rel), dry_run=dry_run, log=log)[0]
+            try:
+                uris[rel] = folders.resolve_folder_path(client, _folder_path(root, rel), dry_run=dry_run, log=log)[0]
+            except ERRORS as e:
+                failed_folders[rel] = error_text(e)
+                log(f"[content] папка '{_folder_path(root, rel)}': ОШИБКА — {failed_folders[rel]}")
         for kind, items, func in (("report", tree.reports, deploy_report), ("file", tree.files, deploy_file)):
             for item in items:
+                if item.folder in failed_folders:
+                    report.add_content_result(kind, item.folder, item.name, None,
+                                              error=f"папка '{_folder_path(root, item.folder)}' не получена: "
+                                                    f"{failed_folders[item.folder]}")
+                    continue
                 try:
                     action, note = func(client, uris[item.folder], item, dry_run=dry_run, log=log)
-                except (requests.HTTPError, RuntimeError, ValueError) as e:
-                    message = (f"HTTP {e.response.status_code}: {e.response.text[:500]}"
-                               if isinstance(e, requests.HTTPError) else str(e))
-                    log(f"[{kind}] '{item.name}': ОШИБКА — {message}")
-                    report.add_content_result(kind, item.folder, item.name, None, error=message)
+                except ERRORS as e:
+                    _record_error(report, kind, item.folder, item.name, e, log)
                     continue
                 report.add_content_result(kind, item.folder, item.name, action, note=note)
 
     for rel in model.managed_folders:
-        uri = uris[rel] if rel in uris else folders.find_folder_uri(client, _folder_path(root, rel))
-        if uri is None:
-            log(f"[content] управляемой папки '{_folder_path(root, rel)}' в Viya нет — убирать нечего")
+        if rel in failed_folders:
+            log(f"[content] уборка папки '{_folder_path(root, rel)}' пропущена — папка не получена")
             continue
-        expected = set()
-        if tree is not None:
+        try:
+            uri = uris[rel] if rel in uris else folders.find_folder_uri(client, _folder_path(root, rel))
+            if uri is None:
+                log(f"[content] управляемой папки '{_folder_path(root, rel)}' в Viya нет — убирать нечего")
+                continue
             expected = {("report", r.name) for r in tree.reports if r.folder == rel}
             expected |= {("file", f.name) for f in tree.files if f.folder == rel}
-        cleanup_folder(client, uri, rel, expected, report, allow_delete=allow_delete, dry_run=dry_run, log=log)
+            cleanup_folder(client, uri, rel, expected, report, allow_delete=allow_delete, dry_run=dry_run, log=log)
+        except ERRORS as e:
+            _record_error(report, "folder", rel, _folder_path(root, rel), e, log)

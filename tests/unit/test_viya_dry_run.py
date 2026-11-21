@@ -17,6 +17,7 @@ import requests_mock as rm
 from amldeploy.settings import resolve_settings
 from amldeploy.viya import deploy as viya_deploy
 from amldeploy.project_config import package_schema_path
+from fake_viya_load import parse_filter
 
 HOST = "https://aml3.example.local"
 TOKEN_PATH = "/SASLogon/oauth/token"
@@ -85,9 +86,10 @@ class FakeViya:
 
     # --- представления ---
     def _members(self, fid):
-        out = [{"name": f["name"], "uri": f"/folders/folders/{f['id']}", "contentType": "folder"}
+        out = [{"name": f["name"], "uri": f"/folders/folders/{f['id']}", "contentType": "folder", "type": "child"}
                for f in self.folders.values() if f["parent"] == fid]
-        out += [{"name": d["name"], "uri": f"/jobDefinitions/definitions/{d['id']}", "contentType": "jobDefinition"}
+        out += [{"name": d["name"], "uri": f"/jobDefinitions/definitions/{d['id']}", "contentType": "jobDefinition",
+                 "type": "child"}
                 for d in self.defs.values() if d["folder"] == fid]
         return out
 
@@ -95,10 +97,8 @@ class FakeViya:
     def _filter(items, flt, getter):
         if not flt:
             return items
-        m = re.match(r"eq\(([^,]+),'(.*)'\)$", flt)
-        assert m, flt
-        field, value = m.groups()
-        return [i for i in items if getter(i, field) == value]
+        terms = parse_filter(flt)
+        return [i for i in items if all(getter(i, f) == v for f, v in terms)]
 
     @staticmethod
     def _field(item, field):
@@ -122,16 +122,29 @@ class FakeViya:
             return {"access_token": "tok"}
 
         if method == "GET":
+            if path == "/folders/folders/@item":
+                return self._item_by_path((qs.get("path") or [""])[0], context)
             return self._get(path, flt, context)
         return self._mutate(method, path, request, context)
+
+    def _item_by_path(self, path, context):
+        parent, found = None, None
+        for seg in [s for s in path.split("/") if s]:
+            found = next((f for f in self.folders.values() if f["parent"] == parent and f["name"] == seg), None)
+            if found is None:
+                context.status_code = 404
+                return {"errorCode": 11512, "message": "No folders match the search criteria."}
+            parent = found["id"]
+        return {"id": found["id"], "name": found["name"]}
 
     def _items(self, items):
         return {"items": items, "links": []}
 
     def _get(self, path, flt, context):
         if path == "/folders/folders":
-            roots = [{"id": f["id"], "name": f["name"]} for f in self.folders.values() if f["parent"] is None]
-            return self._items(self._filter(roots, flt, self._field))
+            # как на стенде: фильтр по имени ищет по ВСЕМ папкам, не только верхнего уровня
+            every = [{"id": f["id"], "name": f["name"]} for f in self.folders.values()]
+            return self._items(self._filter(every, flt, self._field))
         m = re.match(r"^/folders/folders/([^/]+)(/members)?$", path)
         if m:
             fid, members = m.groups()

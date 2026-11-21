@@ -6,7 +6,9 @@ BUILD_INFO. Выполняется на dev/CI-машине (нужен git) в 
 
 Всё читается из git-ref, а не из рабочей копии: deploy.yaml, jobs-конфиг и схема, дерево content/. Проверка
 jobs-конфига (схема, version из SUPPORTED_FORMAT_VERSIONS, timezone) и дерева content/ (фаза 2) выполняется
-ДО упаковки.
+ДО записи архива. Дерево content/ проверяется по распакованному `git archive` (тот же каталог, из которого
+пишется архив), а не по blob'ам: байты, которые проверил scan, — ровно те, что попадут в сборку
+(git archive — с -c core.autocrlf=false -c core.eol=lf, archive.GIT_ARCHIVE_CONFIG).
 Архив по умолчанию пишется в <repo>/<dist_dir> (deploy.yaml, дефолт dist); -o переопределяет.
 """
 import datetime
@@ -75,11 +77,11 @@ def _schema_text(repo_root, git_ref, project, config_version=None):
     return project_config.git_show(repo_root, git_ref, rel), f"{git_ref}:{rel}"
 
 
-def _validate_config(repo_root, git_ref, project, log):
+def _validate_config(repo_root, git_ref, project, log, packed_dir):
     """Проверка jobs-конфига из git-ref (schema + бизнес-правила + version + timezone) и дерева content/
-    (content_tree, сведение с jobs-конфигом — viya/config/model.py) ДО упаковки. Валидируется именно то
-    содержимое, что попадёт в архив (из git-ref, не из рабочей копии). Jobs-конфига может не быть, если есть
-    дерево content/."""
+    (content_tree, сведение с jobs-конфигом — viya/config/model.py) ДО записи архива. Дерево — из packed_dir
+    (распакованный git archive, из него же пишется архив); jobs-конфиг — из git-ref (YAML от eol не зависит).
+    Jobs-конфига может не быть, если есть дерево content/."""
     from amldeploy.viya.config import model as model_mod
     from amldeploy.viya.config.loader import load_and_validate_text
     jobs = None
@@ -89,7 +91,7 @@ def _validate_config(repo_root, git_ref, project, log):
                                                   project_config.config_version_from_text(config_text))
         jobs = load_and_validate_text(config_text, schema_text, default_timezone=project.default_timezone)
         log(f"[config] {project.jobs_config} провалидирован ({schema_source}; version, timezone)")
-    model = model_mod.load_from_git(project, repo_root, git_ref, jobs)
+    model = model_mod.load_from_packed(project, packed_dir, jobs, missing_jobs=f"{git_ref}:{project.jobs_config}")
     if model.content is not None:
         tree = model.content
         log(f"[content] {project.content_dir}/ провалидирован: отчётов {len(tree.reports)}, файлов "
@@ -115,13 +117,13 @@ def run_build(repo_root, build_name=None, git_ref="HEAD", out_dir=None, log=prin
     date_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     _check_content_dirs(repo_root, git_ref, project)
-    _validate_config(repo_root, git_ref, project, log)
 
     log(f"Сборка '{build_name}' из {git_ref} ({commit})...")
     try:
         extra = [project_config.PROJECT_FILE] if project.exists else []
-        archive_path = archive.build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root,
-                                              content_dirs=project.content_dirs, extra_files=extra)
+        archive_path = archive.build_from_git(
+            git_ref, build_name, commit, date_iso, out_dir, repo_root, content_dirs=project.content_dirs,
+            extra_files=extra, validate=lambda packed: _validate_config(repo_root, git_ref, project, log, packed))
         log(f"Готово: {archive_path}")
         log("Перенесите архив на сервер и разверните через: viya-deploy release <archive>")
 

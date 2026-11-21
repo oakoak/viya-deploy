@@ -38,6 +38,11 @@ class Report:
         self.content = []
         # отчёты/файлы в managed_folders, которых нет в сборке: folder -> [{kind, name, uri, createdBy, ...}]
         self.content_unexpected = {}
+        # отчёты/файлы, которые шаг content видит, но не удаляет: ярлыки, служебные файлы джобов (typeDefName),
+        # содержимое папок модулей джобов вне managed_folders: folder -> [{kind, name, uri, reason, ...}]
+        self.content_kept = {}
+        # почему действия над сиротами (срок хранения, удаление) не выполнялись — только анализ
+        self.orphans_skipped = None
 
     def _module(self, folder_name):
         for m in self.modules:
@@ -126,6 +131,13 @@ class Report:
         if members:
             self.content_unexpected[folder] = members
 
+    def set_content_kept(self, folder, members):
+        if members:
+            self.content_kept.setdefault(folder, []).extend(members)
+
+    def set_orphans_skipped(self, reason):
+        self.orphans_skipped = reason
+
     def to_dict(self):
         return {
             "dry_run": self.dry_run,
@@ -142,6 +154,8 @@ class Report:
             "takeovers": self.takeovers,
             "content": self.content,
             "content_unexpected": self.content_unexpected,
+            "content_kept": self.content_kept,
+            "orphans_skipped": self.orphans_skipped,
         }
 
     def to_text(self):
@@ -187,6 +201,8 @@ class Report:
                 lines.append(f"  БИТЫЕ scheduler job (ссылка на удалённый jobRequest): {[r['name'] for r in o['broken_schedulers']]}")
             if not any(o.get(k) for k in ["our_orphan_requests", "unmanaged_requests_on_our_definitions", "broken_requests", "broken_schedulers"]):
                 lines.append("  аномалий не найдено")
+        if self.orphans_skipped:
+            lines.append(f"  {self.orphans_skipped}")
         if self.orphan_requests_expires:
             lines.append("  срок хранения запусков у наших orphan jobRequest:")
             for e in self.orphan_requests_expires:
@@ -212,7 +228,7 @@ class Report:
         return "\n".join(lines)
 
     def _content_lines(self):
-        if not self.content and not self.content_unexpected:
+        if not self.content and not self.content_unexpected and not self.content_kept:
             return []
         lines = ["\n--- Отчёты и файлы ---"]
         for c in self.content:
@@ -224,6 +240,10 @@ class Report:
         for folder, members in self.content_unexpected.items():
             lines.append(f"  лишние в управляемой папке {folder or '/'} (удаляются только с --allow-delete): "
                          f"{[m['kind'] + ' ' + m['name'] for m in members]}")
+        for folder, members in self.content_kept.items():
+            lines.append(f"  не удаляются в папке {folder or '/'}:")
+            for m in members:
+                lines.append(f"    {m['kind']} {m['name']} ({m['uri']}): {m['reason']}")
         return lines
 
     def _preflight_lines(self):

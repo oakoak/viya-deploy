@@ -33,14 +33,25 @@ def test_eq_and():
 
 def test_folder_and_job_lookups_escape(requests_mock):
     client = _client(requests_mock)
-    requests_mock.get(f"{HOST}/folders/folders", json={"items": [], "links": []})
+    requests_mock.get(f"{HOST}/folders/folders/@item", status_code=404, json={"errorCode": 11512})
     requests_mock.get(f"{HOST}/folders/folders/f1/members", json={"items": [], "links": []})
-    folders.get_root_level_folder(client, "Client's")
-    assert _filter_of(requests_mock.last_request) == "eq(name,'Client''s')"
+    # корень — по пути (@item?path=), а не фильтром по имени: тот ищет по всем папкам (№6 ревью фазы 2)
+    assert folders.get_root_level_folder(client, "Client's") is None
+    assert parse_qs(urlparse(requests_mock.last_request.url).query)["path"] == ["/Client's"]
     folders.get_subfolder(client, "/folders/folders/f1", "O'Brien")
-    assert _filter_of(requests_mock.last_request) == "eq(name,'O''Brien')"
+    assert _filter_of(requests_mock.last_request) == "and(eq(name,'O''Brien'),eq(contentType,'folder'))"
     job_definitions.find_job_in_folder(client, "/folders/folders/f1", "it's a job")
     assert _filter_of(requests_mock.last_request) == "eq(name,'it''s a job')"
+
+
+def test_get_subfolder_takes_only_child_folder_with_exact_name(requests_mock):
+    client = _client(requests_mock)
+    items = [{"name": "Data", "contentType": "report", "type": "child", "uri": "/reports/reports/r1"},
+             {"name": "Data", "contentType": "folder", "type": "reference", "uri": "/folders/folders/ref"},
+             {"name": "Data", "contentType": "folder", "type": "child", "uri": "/folders/folders/real"}]
+    requests_mock.get(f"{HOST}/folders/folders/f1/members", json={"items": items, "links": []})
+    requests_mock.get(f"{HOST}/folders/folders/real", json={"id": "real", "name": "Data"})
+    assert folders.get_subfolder(client, "/folders/folders/f1", "Data")["id"] == "real"
 
 
 def test_send_raw_bytes_and_per_request_headers(requests_mock):

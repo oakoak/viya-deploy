@@ -1,10 +1,10 @@
 """
-Фаза 2: дерево content/ (зеркало SAS Content от root_folder_path) — разбор из каталога сборки и из git-ref,
+Фаза 2: дерево content/ (зеркало SAS Content от root_folder_path) — разбор из каталога (сборка на сервере и распакованный
+`git archive` при build — байты те же, что попадут в архив),
 типы по суффиксам (*.job/, *.report/, остальные файлы + *.meta.yaml), Content-Type по расширению, ошибки.
 """
 import json
 import os
-import subprocess
 
 import pytest
 
@@ -74,18 +74,6 @@ def test_scan_dir_types_by_suffix(tmp_path):
 
 def test_scan_dir_missing_is_none(tmp_path):
     assert content_tree.scan_dir(str(tmp_path / "nope")) is None
-
-
-def test_scan_git_matches_dir(tmp_path):
-    repo = str(tmp_path / "r")
-    write_tree(os.path.join(repo, "content"), BASIC)
-    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
-                 ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "c"]):
-        subprocess.run(["git", *args], cwd=repo, check=True, stdout=subprocess.DEVNULL)
-    a = content_tree.scan_dir(os.path.join(repo, "content"))
-    b = content_tree.scan_git(repo, "HEAD", "content")
-    assert content_tree.describe(a) == content_tree.describe(b)
-    assert content_tree.scan_git(repo, "HEAD", "nope") is None
 
 
 def test_load_job_from_job_yaml(tmp_path):

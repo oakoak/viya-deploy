@@ -6,6 +6,9 @@
   модуля, version 3: timezone расписания — из джоба или default_timezone, legacy-дефолта нет). Ошибка — с путём
   к каталогу джоба.
 - Один джоб (папка + имя) в обоих источниках — ошибка: при build до упаковки, на сервере до запросов в Viya.
+  folder_name jobs-конфига сравнивается без '/' по краям ('ETL/' и content/ETL/ — одна папка).
+- managed_folders без дерева content/ (не в content_dirs, не закоммичено, только .gitkeep) — ошибка: уборка
+  удалила бы в этих папках все отчёты и файлы.
 - Бизнес-правила (уникальность приёмника load-джобов и т.п.) проверяются ещё раз на сведённой модели.
 - root_folder_path: из deploy.yaml и/или jobs-конфига; если заданы оба — должны совпадать. Для content/ и
   managed_folders он обязателен.
@@ -37,7 +40,11 @@ class DeployModel:
 
     def content_names_in(self, folder):
         """Имена наших объектов из content/ в папке folder (от root_folder_path) — для cleanup джобов."""
-        return self.content.names_in(folder) if self.content is not None else set()
+        return self.content.names_in(folder.strip("/")) if self.content is not None else set()
+
+    @property
+    def job_count(self):
+        return sum(len(m.get("jobs") or []) for m in self.config.get("modules") or [])
 
 
 def _package_schema():
@@ -65,13 +72,23 @@ def combine(project, jobs, tree, missing_jobs=None):
     if jobs is None and tree is None:
         raise RuntimeError(f"jobs-конфиг '{missing_jobs or project.jobs_config}' не найден, а дерева "
                            f"{project.content_dir}/ в сборке нет — деплоить нечего")
+    if project.managed_folders and tree is None:
+        # без дерева ожидаемых объектов нет, и уборка managed_folders удалила бы в них все отчёты и файлы
+        raise RuntimeError(
+            f"managed_folders задан в {project.source} ({', '.join(project.managed_folders)}), а дерева "
+            f"{project.content_dir}/ в сборке нет или в нём нет объектов (каталог не входит в content_dirs, не "
+            f"закоммичен или содержит только скрытые файлы вроде .gitkeep). Уборка удалила бы в этих папках все "
+            f"отчёты и файлы — добавьте {project.content_dir} в content_dirs и закоммитьте дерево или уберите "
+            f"managed_folders")
     root = _root(project, jobs)
     if root is None and (tree is not None or project.managed_folders):
         raise RuntimeError(f"root_folder_path не задан: для {project.content_dir}/ и managed_folders укажите его "
                            f"в {project.source}")
 
     modules = copy.deepcopy(jobs["modules"]) if jobs else []
-    by_folder = {m["folder_name"]: m for m in modules}
+    # folder_name jobs-конфига — с нормализацией 'ETL/' == 'ETL' (сам folder_name в модуле не меняется: он
+    # входит в jobKey наших jobRequest)
+    by_folder = {m["folder_name"].strip("/"): m for m in modules}
     if tree is not None and tree.jobs:
         schema = _package_schema()
         for folder in sorted(tree.jobs):
@@ -114,7 +131,9 @@ def load_from_build(project, build_dir, config_path=None, schema_path=None):
     return combine(project, jobs, tree, missing_jobs=config_path)
 
 
-def load_from_git(project, repo_root, git_ref, jobs):
-    """build: jobs — уже проверенный jobs-конфиг из git-ref (или None, если его нет); дерево — из того же ref."""
-    tree = content_tree.scan_git(repo_root, git_ref, project.content_dir) if project.content_packaged() else None
-    return combine(project, jobs, tree, missing_jobs=f"{git_ref}:{project.jobs_config}")
+def load_from_packed(project, packed_dir, jobs, missing_jobs=None):
+    """build: jobs — уже проверенный jobs-конфиг из git-ref (или None, если его нет); дерево — из packed_dir,
+    распакованного git archive того же ref (ровно те байты, что попадут в архив)."""
+    root = project.content_root(packed_dir)
+    tree = content_tree.scan_dir(root) if root else None
+    return combine(project, jobs, tree, missing_jobs=missing_jobs)

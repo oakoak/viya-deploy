@@ -15,14 +15,13 @@
 Скрытые имена (сегмент пути с '.') пропускаются: .gitkeep, .DS_Store. Имена в одной папке уникальны по всем
 типам (джоб, отчёт, файл, подпапка): поиск джоба в папке идёт по имени без типа.
 
-Разбор не зависит от источника: scan_dir — каталог сборки на сервере, scan_git — git-ref при build
-(закоммиченное содержимое, как и остальная сборка). Джобы здесь только читаются; схема и дефолты — общие с
+Разбор не зависит от источника: scan_dir — каталог сборки на сервере и распакованный git archive при build
+(закоммиченное содержимое; проверяются те же байты, что попадут в архив). Джобы здесь только читаются; схема и дефолты — общие с
 jobs-конфигом (viya/config/model.py).
 """
 import json
 import os
 import posixpath
-import subprocess
 
 import yaml
 
@@ -262,32 +261,3 @@ def scan_dir(root):
         with open(os.path.join(root, *rel.split("/")), "rb") as f:
             return f.read()
     return scan(paths, read)
-
-
-def scan_git(repo_root, git_ref, rel_dir):
-    """Дерево из git-ref (build: закоммиченное содержимое). Нет каталога — None."""
-    out = subprocess.run(["git", "ls-tree", "-r", "-z", "--full-tree", git_ref, "--", rel_dir], cwd=repo_root,
-                         check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
-    prefix = rel_dir.rstrip("/") + "/"
-    paths = []
-    for entry in filter(None, out.split("\0")):
-        meta, _, path = entry.partition("\t")
-        if meta.split()[1] == "blob" and path.startswith(prefix):
-            paths.append(path[len(prefix):])
-    if not paths:
-        return None
-
-    def read(rel):
-        return subprocess.run(["git", "show", f"{git_ref}:{prefix}{rel}"], cwd=repo_root, check=True,
-                              stdout=subprocess.PIPE).stdout
-    return scan(paths, read)
-
-
-def describe(tree):
-    """Сравнимое представление дерева (тесты: scan_dir и scan_git дают одно и то же)."""
-    return {
-        "reports": sorted((r.folder, r.name, r.data, r.source) for r in tree.reports),
-        "files": sorted((f.folder, f.name, f.data, f.content_type, f.source) for f in tree.files),
-        "jobs": json.dumps(tree.jobs, sort_keys=True, ensure_ascii=False),
-        "folders": tree.folders,
-    }

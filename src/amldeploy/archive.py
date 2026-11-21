@@ -67,10 +67,16 @@ def _within(base, target):
     return target == base or target.startswith(base + os.sep)
 
 
+# git archive применяет к файлам eol-преобразования рабочей копии: с `* text=auto` и core.autocrlf=true
+# (типично для Windows) в архив попал бы CRLF вместо закоммиченного LF. Отключаем это для сборки; явный
+# `eol=crlf` в .gitattributes остаётся в силе — проверка всё равно идёт по распакованному архиву.
+GIT_ARCHIVE_CONFIG = ("-c", "core.autocrlf=false", "-c", "core.eol=lf")
+
+
 def git_archive_dirs(git_ref, dirs, repo_root):
     """tar-байты путей dirs (каталоги и отдельные файлы) из git-ref (git archive) — только
-    закоммиченное, без рабочих правок и мусора."""
-    cmd = ["git", "archive", "--format=tar", git_ref, "--", *dirs]
+    закоммиченное, без рабочих правок и мусора, без eol-преобразований рабочей копии."""
+    cmd = ["git", *GIT_ARCHIVE_CONFIG, "archive", "--format=tar", git_ref, "--", *dirs]
     result = subprocess.run(cmd, cwd=repo_root, check=True, stdout=subprocess.PIPE)
     return result.stdout
 
@@ -112,15 +118,18 @@ def write_archive(archive_path, build_name, content_root, build_info_text):
 
 
 def build_from_git(git_ref, build_name, commit, date_iso, out_dir, repo_root, content_dirs=None,
-                   extra_files=()):
+                   extra_files=(), validate=None):
     """content_dirs — каталоги верхнего уровня (из deploy.yaml; по умолчанию legacy env/ и jobs/),
-    extra_files — отдельные файлы корня репозитория (deploy.yaml)."""
+    extra_files — отдельные файлы корня репозитория (deploy.yaml). validate(каталог) вызывается на
+    распакованном содержимом ДО записи архива: проверяются ровно те байты, что попадут в сборку."""
     content_dirs = list(content_dirs or legacy.CONTENT_DIRS)
     tar_bytes = git_archive_dirs(git_ref, content_dirs + list(extra_files), repo_root)
     tmp = tempfile.mkdtemp()
     try:
         with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as src:
             src.extractall(tmp)  # пути от git — repo-relative (env/..., jobs/...), доверенные
+        if validate is not None:
+            validate(tmp)
         info = format_build_info(build_name, commit, date_iso)
         archive_path = os.path.join(out_dir, f"build-{build_name}.tar.gz")
         return write_archive(archive_path, build_name, tmp, info)

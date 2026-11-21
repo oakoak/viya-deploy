@@ -1,9 +1,12 @@
 """Работа с папками SAS Content: поиск/создание по абсолютному пути, листинг содержимого, тип члена папки.
 
-Имена в фильтрах экранируются (B5, viya/filters.py)."""
+Имена в фильтрах экранируются (B5, viya/filters.py). Папка верхнего уровня ищется по пути
+(/folders/folders/@item?path=/<имя>): фильтр /folders/folders?filter=eq(name,…) ищет по ВСЕМ папкам, и
+первой могла оказаться одноимённая вложенная. Подпапка — среди members родителя с
+and(eq(name,…),eq(contentType,'folder')) и только type=child (ярлык-reference на папку — не она)."""
 from amldeploy.viya import filters
 
-# тип члена папки: по contentType, а если его нет — по префиксу uri (фикстуры фазы 2, стенд Viya 3.5)
+# тип члена папки: для известных префиксов uri решает префикс, иначе contentType (фикстуры фазы 2, Viya 3.5)
 _URI_KINDS = (("/folders/folders/", "folder"), ("/reports/reports/", "report"), ("/files/files/", "file"),
               ("/jobDefinitions/definitions/", "jobDefinition"))
 
@@ -17,17 +20,43 @@ def member_uri(member):
     return member["uri"]
 
 
+# typeDefName обычного файла: Files API сам ставит "file" файлу, созданному POST /files/files без typeDefName
+# (api-сценарий фазы 2 на стенде); у старых файлов поля может не быть (фикстура folder_members.json, ttst.sas)
+PLAIN_FILE_TYPEDEFS = (None, "", "file")
+# известные служебные файлы джобов (форма и подсказки job definition)
+JOB_SERVICE_TYPEDEFS = ("file_jobForm", "file_jobPrompts")
+
+
 def member_kind(member):
-    """folder | report | file | jobDefinition | другой contentType | None."""
+    """folder | report | file | jobDefinition | другой contentType | None. Для известных префиксов uri
+    решает префикс (объект адресуется по uri), иначе — contentType."""
     uri = member.get("uri") or ""
     by_uri = next((kind for prefix, kind in _URI_KINDS if uri.startswith(prefix)), None)
-    return member.get("contentType") or by_uri
+    return by_uri or member.get("contentType")
+
+
+def is_child(member):
+    """Член папки — сам объект (type=child), а не ярлык (type=reference). Нет поля — child."""
+    return member.get("type", "child") == "child"
+
+
+def service_type(member):
+    """typeDefName служебного (не обычного) файла или None — для обычного файла и не файлов."""
+    if member_kind(member) != "file":
+        return None
+    value = member.get("typeDefName")
+    return None if value in PLAIN_FILE_TYPEDEFS else value
+
+
+def is_plain_file(member):
+    """Обычный файл SAS Content: typeDefName нет или "file"."""
+    return member_kind(member) == "file" and member.get("typeDefName") in PLAIN_FILE_TYPEDEFS
 
 
 def is_job_service_file(member):
-    """Служебный файл джоба (форма, подсказки: typeDefName file_jobForm / file_jobPrompts и любые другие
-    typeDefName у файлов) — такие члены папки инструмент не удаляет никогда."""
-    return member_kind(member) == "file" and bool(member.get("typeDefName"))
+    """Файл со служебным typeDefName (file_jobForm, file_jobPrompts и любые другие, кроме "file") — такие
+    члены папки инструмент не удаляет и не перезаписывает никогда."""
+    return service_type(member) is not None
 
 
 def get_by_uri(client, uri):
@@ -35,9 +64,8 @@ def get_by_uri(client, uri):
 
 
 def get_root_level_folder(client, name):
-    """Папка верхнего уровня по имени (у '/' нет собственного id, поэтому members/@item не подходят)."""
-    items = client.get_all_items("/folders/folders", params={"filter": filters.eq("name", name)})
-    return items[0] if items else None
+    """Папка верхнего уровня по имени — по пути /<имя> (@item?path=; 404 -> None)."""
+    return get_folder_by_path(client, "/" + name)
 
 
 def create_root_level_folder(client, name):
@@ -45,9 +73,13 @@ def create_root_level_folder(client, name):
 
 
 def get_subfolder(client, parent_folder_uri, name):
-    items = client.get_all_items(f"{parent_folder_uri}/members", params={"filter": filters.eq("name", name)})
+    flt = filters.and_(filters.eq("name", name), filters.eq("contentType", "folder"))
+    items = [m for m in client.get_all_items(f"{parent_folder_uri}/members", params={"filter": flt})
+             if member_kind(m) == "folder" and m.get("name") == name and is_child(m)]
     if not items:
         return None
+    if len(items) > 1:
+        raise RuntimeError(f"в папке {parent_folder_uri} несколько подпапок '{name}': {[member_uri(m) for m in items]}")
     full, _ = get_by_uri(client, member_uri(items[0]))
     return full
 

@@ -279,15 +279,19 @@ def _warn_longer_retention(project, build_dir, older_than, log):
     now = datetime.datetime.now(datetime.timezone.utc)
     limit_s = _duration_seconds(older_than, now)
     default = getattr(project, "job_expires_after", None)
-    try:
-        with open(project.config_path(build_dir), "r", encoding="utf-8") as f:
-            config = yaml.safe_load(f) or {}
-        modules = config.get("modules") or []
-        jobs = [(m.get("folder_name"), j) for m in modules if isinstance(m, dict)
-                for j in (m.get("jobs") or []) if isinstance(j, dict)]
-    except (OSError, yaml.YAMLError, AttributeError) as e:
-        log(f"[cleanup] jobs-конфиг активной сборки не прочитан ({type(e).__name__}), сроки джобов не сверены")
-        jobs = []
+    config_path = project.config_path(build_dir)
+    jobs = []
+    # jobs-конфига может не быть (проект только из content/) — это не ошибка чтения
+    if os.path.lexists(config_path):
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                config = yaml.safe_load(f) or {}
+            modules = config.get("modules") or []
+            jobs = [(m.get("folder_name"), j) for m in modules if isinstance(m, dict)
+                    for j in (m.get("jobs") or []) if isinstance(j, dict)]
+        except (OSError, yaml.YAMLError, AttributeError) as e:
+            log(f"[cleanup] jobs-конфиг активной сборки не прочитан ({type(e).__name__}), сроки джобов не сверены")
+            jobs = []
     # джобы из дерева content/ (фаза 2)
     content_root = project.content_root(build_dir) if hasattr(project, "content_root") else None
     if content_root:

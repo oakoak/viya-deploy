@@ -145,7 +145,7 @@ def test_content_job_schedule_needs_timezone(tmp_path):
 
 
 def test_root_mismatch_is_error(tmp_path):
-    b = _build(tmp_path, deploy=DEPLOY.replace("/Env/Proj", "/Env/Other"))
+    b = _build(tmp_path, deploy=DEPLOY.replace("/Env/Proj", "/Env/Other"), content={"Reports/a.csv": "1"})
     with pytest.raises(RuntimeError, match="root_folder_path"):
         _load(b)
 
@@ -256,3 +256,77 @@ def test_example_content_project_loads():
     assert sorted(r.name for r in m.content.reports) == ["Client's report", "Example"]
     assert [(f.folder, f.name, f.content_type) for f in m.content.files] == [("Reports/data", "limits.csv", "text/csv")]
     assert [(mod["folder_name"], [j["name"] for j in mod["jobs"]]) for mod in m.config["modules"]] == [("ETL", ["hello"])]
+
+
+# --------------------------------------------------------------------------- ревью кода фазы 2 (1, 4, 7, 12)
+
+
+@pytest.mark.parametrize("deploy, content", [
+    (DEPLOY.replace("content_dirs: [content, jobs]", "content_dirs: [jobs]"), {"Reports/a.csv": "1"}),
+    (DEPLOY, {".gitkeep": ""}),
+])
+def test_1_build_managed_folders_without_content_tree_is_error(tmp_path, deploy, content):
+    repo = str(tmp_path / "repo")
+    write_tree(repo, dict({"deploy.yaml": deploy, "jobs/config.yaml": JOBS_V3},
+                          **{"content/" + k: v for k, v in content.items()}))
+    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                 ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "c"]):
+        _git(repo, *args)
+    with pytest.raises(RuntimeError, match="managed_folders"):
+        build.run_build(repo, build_name="b1", out_dir=str(tmp_path / "out"), log=_quiet)
+    assert not os.path.exists(str(tmp_path / "out"))
+
+
+def test_1_load_managed_folders_without_content_tree_is_error(tmp_path):
+    b = _build(tmp_path, deploy=DEPLOY.replace("content_dirs: [content, jobs]", "content_dirs: [jobs]"),
+               content={"Reports/a.csv": "1"})
+    with pytest.raises(RuntimeError, match="managed_folders"):
+        _load(b)
+
+
+def test_4_build_archive_bytes_equal_scanned_bytes_with_autocrlf(tmp_path, monkeypatch):
+    """`* text=auto` + core.autocrlf=true: git archive без -c core.autocrlf=false отдал бы CRLF, а проверка по
+    blob'ам видела бы LF. Байты в архиве должны совпадать с тем, что проверил scan, и быть байтами коммита."""
+    from amldeploy import content_tree
+    repo = str(tmp_path / "repo")
+    csv = b"code;limit\nA;100\n"
+    report = b'{\n "@element": "SASReport",\n "label": "x"\n}\n'
+    write_tree(repo, {"deploy.yaml": DEPLOY, "jobs/config.yaml": JOBS_V3, ".gitattributes": "* text=auto\n",
+                      "content/Reports/a.csv": csv, "content/Reports/r.report/content.json": report})
+    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                 ["config", "commit.gpgsign", "false"], ["config", "core.autocrlf", "true"],
+                 ["add", "-A"], ["commit", "-q", "-m", "c"]):
+        _git(repo, *args)
+    scanned = {}
+    real_scan = content_tree.scan
+
+    def spy(paths, read):
+        tree = real_scan(paths, read)
+        scanned.update({f.source: f.data for f in tree.files})
+        scanned.update({r.source + "/content.json": r.data for r in tree.reports})
+        return tree
+    monkeypatch.setattr(content_tree, "scan", spy)
+    path = build.run_build(repo, build_name="b1", out_dir=str(tmp_path / "out"), log=_quiet)
+    with tarfile.open(path) as t:
+        packed = {rel: t.extractfile(f"b1/content/{rel}").read() for rel in scanned}
+    assert set(scanned) == {"Reports/a.csv", "Reports/r.report/content.json"}
+    assert packed == scanned
+    assert packed["Reports/a.csv"] == csv and packed["Reports/r.report/content.json"] == report
+
+
+def test_7_jobs_config_folder_with_trailing_slash_is_duplicate(tmp_path):
+    jobs = JOBS_V3.replace("folder_name: ETL", "folder_name: ETL/")
+    b = _build(tmp_path, jobs=jobs, content={"ETL/a.job/job.yaml": "code: x\n"})
+    with pytest.raises(RuntimeError, match=r"ETL/a.*оставьте один источник"):
+        _load(b)
+
+
+def test_12_cleanup_history_without_jobs_config_is_silent(tmp_path):
+    from amldeploy.viya import history
+    b = _build(tmp_path, deploy="content_dirs: [content]\nroot_folder_path: /Env/P\n", jobs=None,
+               content={"ETL/b.job/job.yaml": "code: x\nexpires_after: P30D\n"})
+    project = project_config.load_from_dir(b)
+    lines = []
+    history._warn_longer_retention(project, b, "P1D", lines.append)
+    assert not any("не прочитан" in line for line in lines), lines
+    assert any("ETL/b (P30D)" in line for line in lines), lines

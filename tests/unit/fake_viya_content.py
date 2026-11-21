@@ -7,6 +7,8 @@ Stateful in-memory Viya для тестов фазы 2 (отчёты VA и фа�
 - у отчёта и его content один ETag; у файла и его content — тоже; у листингов members ETag нет;
 - id члена папки НЕ равен id объекта (здесь 'm-<id>'), объект — по uri;
 - фильтр members: eq(name,'…') и and(eq(name,'…'),eq(contentType,'…')), апостроф удваивается (B5);
+- члены папки — type=child (как в фикстуре folder_members.json), ярлыки — type=reference (self.references);
+- файлу, созданному POST /files/files без typeDefName, Viya ставит typeDefName="file" (api-сценарий, A0);
 - первый PUT content после POST отчёта без If-Match допустим (content ещё не задан), дальше без If-Match — 428,
   с чужим ETag — 412;
 - на каждом GET content сервер ставит history.versions[].lastDate = «сейчас», на PUT — ещё и dateModified,
@@ -21,22 +23,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import requests_mock as rm
 
-from fake_viya_load import FakeViya
+from fake_viya_load import FakeViya, parse_filter  # noqa: F401 (parse_filter — для тестов)
 
 REPORT_CONTENT_MEDIA = "application/vnd.sas.report.content+json"
 REPORT_MEDIA = "application/vnd.sas.report+json"
 
-_EQ = r"eq\(([A-Za-z_.]+),'((?:[^']|'')*)'\)"
-
-
-def parse_filter(flt):
-    """[(field, value), ...] из eq(...) или and(eq(...),eq(...)); значение — с раскрытым '' (B5)."""
-    m = re.fullmatch(_EQ, flt)
-    if m:
-        return [(m.group(1), m.group(2).replace("''", "'"))]
-    m = re.fullmatch(r"and\((" + _EQ + r"(?:," + _EQ + r")*)\)", flt)
-    assert m, f"фейк не понимает фильтр {flt!r}"
-    return [(f, v.replace("''", "'")) for f, v in re.findall(_EQ, m.group(1))]
 
 
 def _filename(disposition):
@@ -59,6 +50,8 @@ class FakeContentViya(FakeViya):
         self.put_status = {}     # путь PUT -> [статусы] (по одному на запрос, затем — обычная обработка)
         self.clock = itertools.count(1)
         self.mutated_content = []  # (path, headers) всех PUT content
+        self.references = []     # ярлыки (members type=reference): {folder, name, contentType, uri}
+        self.rename_on_create = {}  # имя из Content-Disposition -> имя, под которым Viya «создаёт» файл
 
     # --- наполнение ---
     def add_report(self, rid, name, folder, content, description=""):
@@ -86,25 +79,23 @@ class FakeContentViya(FakeViya):
         context.headers.setdefault("Content-Type", "application/json")
         return json.dumps(out).encode("utf-8")
 
-    def _filter(self, items, flt):
-        if not flt:
-            return items
-        terms = parse_filter(flt)
-        return [i for i in items if all(self._field(i, f) == v for f, v in terms)]
-
     def _members(self, fid):
         out = super()._members(fid)
         for r in self.reports.values():
             if r["folder"] == fid:
-                out.append({"id": f"m-{r['id']}", "name": r["name"], "contentType": "report",
+                out.append({"id": f"m-{r['id']}", "name": r["name"], "contentType": "report", "type": "child",
                             "uri": f"/reports/reports/{r['id']}", "createdBy": "someone"})
         for f in self.files.values():
             if f["folder"] == fid:
-                member = {"id": f"m-{f['id']}", "name": f["name"], "contentType": "file",
+                member = {"id": f"m-{f['id']}", "name": f["name"], "contentType": "file", "type": "child",
                           "uri": f"/files/files/{f['id']}"}
                 if f["typeDefName"]:
                     member["typeDefName"] = f["typeDefName"]
                 out.append(member)
+        for ref in self.references:
+            if ref["folder"] == fid:
+                out.append({"id": f"ref-{next(self._seq)}", "name": ref["name"], "contentType": ref["contentType"],
+                            "type": "reference", "uri": ref["uri"]})
         return out
 
     @staticmethod
@@ -185,12 +176,15 @@ class FakeContentViya(FakeViya):
             return {"id": rid, "name": body["name"]}
         if method == "POST" and path == "/files/files":
             name = _filename(request.headers.get("Content-Disposition"))
+            name = self.rename_on_create.get(name, name)
             fid = f"file{next(self._seq)}"
+            # Files API сам ставит typeDefName="file" файлу, созданному без typeDefName (api-сценарий фазы 2, A0)
             self.add_file(fid, name, parent, request.body if isinstance(request.body, bytes) else
-                          (request.body or "").encode("utf-8"), request.headers.get("Content-Type"))
+                          (request.body or "").encode("utf-8"), request.headers.get("Content-Type"),
+                          typeDefName="file")
             context.status_code = 201
             context.headers["ETag"] = self._etag("files", self.files[fid])
-            return {"id": fid, "name": name, "contentType": request.headers.get("Content-Type")}
+            return {"id": fid, "name": name, "contentType": request.headers.get("Content-Type"), "typeDefName": "file"}
         m = re.match(r"^/reports/reports/([^/]+)/content$", path)
         if m and method == "PUT":
             rep = self.reports[m.group(1)]

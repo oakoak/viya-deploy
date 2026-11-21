@@ -26,6 +26,19 @@ def fixture(*parts):
         return json.load(f)
 
 
+_EQ = r"eq\(([A-Za-z_.]+),'((?:[^']|'')*)'\)"
+
+
+def parse_filter(flt):
+    """[(field, value), ...] из eq(...) или and(eq(...),eq(...)); значение — с раскрытым '' (B5)."""
+    m = re.fullmatch(_EQ, flt)
+    if m:
+        return [(m.group(1), m.group(2).replace("''", "'"))]
+    m = re.fullmatch(r"and\((" + _EQ + r"(?:," + _EQ + r")*)\)", flt)
+    assert m, f"фейк не понимает фильтр {flt!r}"
+    return [(f, v.replace("''", "'")) for f, v in re.findall(_EQ, m.group(1))]
+
+
 def caslib(name, ctype):
     return {"name": name, "type": ctype, "scope": "global"}
 
@@ -42,6 +55,7 @@ class FakeViya:
         self.deny_get = {}       # path -> status (отказ/ошибка сервера на GET)
         self.after_get = {}      # path -> callable(fake), однократно после GET (имитация чужой правки)
         self.fail_create = set() # имена определений, на POST которых Viya отвечает 500
+        self.raise_on_get = {}   # path -> исключение (сетевой сбой на GET, например requests.ConnectionError)
         self._seq = itertools.count(1)
         self._ver = itertools.count(1)
 
@@ -91,10 +105,8 @@ class FakeViya:
     def _filter(self, items, flt):
         if not flt:
             return items
-        m = re.match(r"eq\(([^,]+),'(.*)'\)$", flt)
-        assert m, flt
-        field, value = m.groups()
-        return [i for i in items if self._field(i, field) == value]
+        terms = parse_filter(flt)
+        return [i for i in items if all(self._field(i, f) == v for f, v in terms)]
 
     @staticmethod
     def _items(items):
@@ -107,10 +119,13 @@ class FakeViya:
         flt = (qs.get("filter") or [None])[0]
         if path == TOKEN_PATH and request.method == "POST":
             return {"access_token": "tok"}
+        if request.method == "GET" and path in self.raise_on_get:
+            raise self.raise_on_get[path]
         if request.method == "GET" and path in self.deny_get:
             context.status_code = self.deny_get[path]
             return {"message": "denied"}
         if request.method == "GET":
+            self._qs = qs   # query текущего GET (@item?path=...), сигнатура _get переопределяется в тестах
             out = self._get(path, flt, context)
             hook = self.after_get.pop(path, None)
             if hook:
@@ -119,19 +134,38 @@ class FakeViya:
         return self._mutate(request.method, path, request, context)
 
     def _members(self, fid):
-        out = [{"name": f["name"], "uri": f"/folders/folders/{f['id']}", "contentType": "folder"}
+        out = [{"name": f["name"], "uri": f"/folders/folders/{f['id']}", "contentType": "folder", "type": "child"}
                for f in self.folders.values() if f["parent"] == fid]
-        out += [{"name": d["name"], "uri": f"/jobDefinitions/definitions/{d['id']}", "contentType": "jobDefinition"}
+        out += [{"name": d["name"], "uri": f"/jobDefinitions/definitions/{d['id']}", "contentType": "jobDefinition",
+                 "type": "child"}
                 for d in self.defs.values() if d["folder"] == fid]
         return out
+
+    def folder_by_path(self, path):
+        """GET /folders/folders/@item?path=...: папка по абсолютному пути или None (404, как на стенде)."""
+        parent = None
+        found = None
+        for seg in [s for s in path.split("/") if s]:
+            found = next((f for f in self.folders.values() if f["parent"] == parent and f["name"] == seg), None)
+            if found is None:
+                return None
+            parent = found["id"]
+        return found
 
     def _req(self, rid):
         return next((r for r in self.reqs if r["id"] == rid), None)
 
     def _get(self, path, flt, context):
+        if path == "/folders/folders/@item":
+            f = self.folder_by_path((self._qs.get("path") or [""])[0])
+            if f is None:
+                context.status_code = 404
+                return {"errorCode": 11512, "message": "No folders match the search criteria."}
+            return {"id": f["id"], "name": f["name"]}
         if path == "/folders/folders":
-            roots = [{"id": f["id"], "name": f["name"]} for f in self.folders.values() if f["parent"] is None]
-            return self._items(self._filter(roots, flt))
+            # как на стенде: фильтр по имени ищет по ВСЕМ папкам, не только верхнего уровня
+            every = [{"id": f["id"], "name": f["name"]} for f in self.folders.values()]
+            return self._items(self._filter(every, flt))
         m = re.match(r"^/folders/folders/([^/]+)(/members)?$", path)
         if m:
             fid, members = m.groups()

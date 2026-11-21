@@ -126,7 +126,7 @@ def test_lookup_by_members_filter_and_uri(requests_mock, tmp_path):
     paths = [urlparse(r.url).path for r in requests_mock.request_history]
     assert f"/reports/reports/{rid}/content" in paths            # id объекта из uri, не id члена (m-…)
     assert not any("/m-" in p for p in paths)
-    assert not any(p == "/reports/reports" for p in paths if True)  # глобальный поиск не используется
+    assert "/reports/reports" not in paths   # глобальный поиск /reports/reports?filter= не используется
 
 
 def test_update_changed_report_and_file(requests_mock, tmp_path):
@@ -158,7 +158,6 @@ def test_update_changed_report_and_file(requests_mock, tmp_path):
 def test_volatile_fields_do_not_cause_update(requests_mock, tmp_path):
     """В репозитории content.json со старыми dateModified/history (как выгружен) — сервер отдаёт свои."""
     fake = fake_env()
-    fid = None
     run(requests_mock, tmp_path, fake)
     rep = fake.report_by_name("Sales")
     rep["content"]["dateModified"] = "2030-01-01T00:00:00Z"
@@ -166,8 +165,11 @@ def test_volatile_fields_do_not_cause_update(requests_mock, tmp_path):
     rep["content"]["history"] = {"x": 1}
     requests_mock.reset_mock()
     report = run(requests_mock, tmp_path, fake)
-    assert mutations(requests_mock) == [] and fid is None
+    assert mutations(requests_mock) == []
     assert content_actions(report)[("report", "Reports", "Sales")] == "skipped"
+    # без нормализации content в Viya и в сборке различаются (иначе тест ничего не проверяет)
+    assert report_content()["dateModified"] != "2030-01-01T00:00:00Z"
+    assert rep["content"] != report_content()
 
 
 def test_normalization_constant_and_fixture():
@@ -295,7 +297,8 @@ def test_report_content_read_with_content_accept(requests_mock, tmp_path):
     gets = [r for r in requests_mock.request_history
             if r.method == "GET" and urlparse(r.url).path.endswith("/content")
             and "/reports/" in urlparse(r.url).path]
-    # при создании content не читается; при повторе — только с Accept content
+    assert gets == []   # при создании content не читается
+    # при повторе — только с Accept content
     requests_mock.reset_mock()
     run(requests_mock, tmp_path, fake)
     gets = [r for r in requests_mock.request_history
@@ -463,3 +466,243 @@ def test_jobs_cleanup_never_deletes_typed_files_and_leaves_reports_to_content_st
     assert deleted == [("DELETE", "/jobDefinitions/definitions/jd")], deleted
     assert {"form", "prompts", "other-typed", "old-csv"} <= set(fake.files) and "foreign-in" in fake.reports
     assert report.summary["failed"] == 0
+
+
+# --------------------------------------------------------------------------- ревью кода фазы 2 (A0, 1–14)
+
+
+FIXTURES_P2 = os.path.join(os.path.dirname(__file__), "..", "fixtures", "viya35", "phase2")
+
+
+def _fixture_members(name="folder_members.json"):
+    with open(os.path.join(FIXTURES_P2, name), encoding="utf-8") as f:
+        return {m["name"]: m for m in json.load(f)["body"]["items"]}
+
+
+def _kept(report, folder):
+    return {(m["kind"], m["name"]): m for m in report.to_dict().get("content_kept", {}).get(folder, [])}
+
+
+def test_a0_plain_file_and_member_kind_on_fixture():
+    from amldeploy.viya import folders
+    members = _fixture_members()
+    assert all(m["type"] == "child" for m in members.values())       # поле type в фикстуре есть
+    plain = members["ttst.sas"]
+    assert "typeDefName" not in plain and folders.is_plain_file(plain)
+    created = dict(plain, typeDefName="file")                           # так Files API ставит при POST (A0)
+    assert folders.is_plain_file(created) and not folders.is_job_service_file(created)
+    for name, tdn in (("test2", "file_jobForm"), ("test_promt", "file_jobPrompts")):
+        assert members[name]["typeDefName"] == tdn
+        assert not folders.is_plain_file(members[name]) and folders.is_job_service_file(members[name])
+    assert folders.service_type(members["test2"]) == "file_jobForm"
+    assert folders.service_type(created) is None
+    # для известных префиксов uri решает префикс, а не contentType
+    assert folders.member_kind({"contentType": "folder", "uri": "/files/files/x"}) == "file"
+    assert folders.member_kind({"contentType": "file", "uri": "/reports/reports/x"}) == "report"
+    assert folders.member_kind({"contentType": "dataPlan", "uri": "/dataPlans/plans/x"}) == "dataPlan"
+    assert folders.member_kind({"uri": "/folders/folders/x"}) == "folder"
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a0_our_created_file_removed_from_build_is_deleted(requests_mock, tmp_path, dry_run):
+    fake = fake_env()
+    run(requests_mock, tmp_path, fake)
+    ours = fake.file_by_name("limits.csv")
+    assert ours["typeDefName"] == "file"                     # фейк — как настоящая Viya
+    fake.add_file("form", "job_form", folder_id(fake, "Reports"), b"<html/>", "text/html", typeDefName="file_jobForm")
+    requests_mock.reset_mock()
+    content = {"Reports/Sales.report/content.json": base_content()["Reports/Sales.report/content.json"]}
+    report = run(requests_mock, tmp_path, fake, content=content, allow_delete=True, dry_run=dry_run)
+    assert report.summary["failed"] == 0, report.to_dict()
+    data = report.to_dict()
+    assert [(m["kind"], m["name"]) for m in data["content_unexpected"]["Reports"]] == [("file", "limits.csv")]
+    kept = _kept(report, "Reports")
+    assert "file_jobForm" in kept[("file", "job_form")]["reason"]
+    assert "job_form" in report.to_text() and "file_jobForm" in report.to_text()
+    if dry_run:
+        assert mutations(requests_mock) == []
+        assert [(d["kind"], d["name"]) for d in data["would_delete"]] == [("file", "limits.csv")]
+        return
+    assert mutations(requests_mock) == [("DELETE", f"/files/files/{ours['id']}")]
+    assert "form" in fake.files
+
+
+def test_1_managed_folders_without_content_in_content_dirs_is_error(requests_mock, tmp_path):
+    fake = fake_env()
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [jobs]")
+    with pytest.raises(RuntimeError, match="managed_folders"):
+        run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS)
+    assert requests_mock.request_history == []
+
+
+def test_1_managed_folders_with_empty_content_tree_is_error(requests_mock, tmp_path):
+    fake = fake_env()
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]")
+    with pytest.raises(RuntimeError, match="managed_folders"):
+        run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS, content={".gitkeep": ""})
+    assert requests_mock.request_history == []
+
+
+def _foreign_managed_request(fake):
+    """jobRequest другого проекта с той же меткой managedBy=deploy_job (для нас — «сирота»)."""
+    fake.add_req({"id": "r-other", "name": "other", "jobDefinitionUri": "/jobDefinitions/definitions/x",
+                  "properties": [{"name": "managedBy", "value": "deploy_job"}, {"name": "jobKey", "value": "X/y"}]})
+    fake.add_sched("s-other", "other", "r-other")
+
+
+@pytest.mark.parametrize("allow", [False, True])
+def test_2_content_only_project_does_not_touch_job_requests(requests_mock, tmp_path, allow):
+    fake = fake_env()
+    _foreign_managed_request(fake)
+    report = run(requests_mock, tmp_path, fake, allow_delete_orphans=allow)
+    assert report.summary["failed"] == 0, report.to_dict()
+    touched = [m for m in mutations(requests_mock) if "/jobExecution/" in m[1] or "/scheduler/" in m[1]]
+    assert touched == []
+    assert any(r["id"] == "r-other" for r in fake.reqs) and any(s["id"] == "s-other" for s in fake.scheds)
+    # анализ показывается
+    assert [r["name"] for r in report.to_dict()["orphans"]["our_orphan_requests"]] == ["other"]
+    assert "джобов нет" in report.to_text()
+
+
+def _takeover_build(tmp_path):
+    write_tree(str(tmp_path), {"deploy.yaml": "content_dirs: [content]\nroot_folder_path: /Env\n"
+                                              "managed_folders: [Reports]\ndefault_timezone: UTC\n",
+                               "content/Reports/limits.csv": CSV})
+
+
+@pytest.mark.parametrize("failure", ["http500", "connection"])
+def test_3_content_failure_after_takeovers_report_written(requests_mock, tmp_path, failure):
+    import requests
+    from fake_viya_load import fixture, run_deploy
+    de = fixture("data_explorer_jobrequest.json")
+    fake = FakeContentViya().standard()
+    fake.add_req(de)
+    fake.add_sched("s-de", "AML_CORE_INTEGRATION", de["id"])
+    fake.add_folder("rep", "Reports", "root")
+    if failure == "http500":
+        fake.deny_get["/folders/folders/rep/members"] = 500
+    else:
+        fake.raise_on_get["/folders/folders/rep/members"] = requests.ConnectionError("connection reset")
+    _takeover_build(tmp_path)
+    report = run_deploy(requests_mock, tmp_path, fake, takeover_ids=[de["id"]])
+    assert report.summary["failed"] >= 1
+    (t,) = report.to_dict()["takeovers"]
+    assert t["status"] == "deleted"                                     # takeovers выполнены
+    errors = [c for c in report.content if c.get("error")]
+    assert errors, report.to_dict()
+    saved = json.loads((tmp_path / "rep.json").read_text(encoding="utf-8"))   # отчёт записан
+    assert saved["summary"]["failed"] >= 1 and saved["takeovers"][0]["status"] == "deleted"
+    # шаг content — после takeovers
+    paths = [(r.method, urlparse(r.url).path) for r in requests_mock.request_history]
+    i_take = paths.index(("DELETE", f"/jobExecution/jobRequests/{de['id']}"))
+    i_members = paths.index(("GET", "/folders/folders/rep/members"))
+    assert i_take < i_members
+
+
+def test_3_precondition_failed_on_first_put_is_object_error(requests_mock, tmp_path):
+    """412 на первом PUT content после POST (PreconditionFailed не HTTPError) — ошибка объекта, а не падение."""
+    fake = fake_env()
+    fake.add_folder("rep", "Reports", "p2")
+    fake.put_status["/reports/reports/rep1/content"] = [412]
+    report = run(requests_mock, tmp_path, fake)
+    entry = next(c for c in report.content if c["name"] == "Sales")
+    assert entry["action"] is None and "412" in entry["error"]
+    assert content_actions(report)[("file", "Reports", "limits.csv")] == "created"
+    assert (tmp_path / "rep.json").exists()
+
+
+def test_5a_references_are_skipped_and_reported(requests_mock, tmp_path):
+    fake = fake_env()
+    run(requests_mock, tmp_path, fake)
+    fake.add_folder("other", "Other", "p2")
+    fake.add_report("foreign-other", "Foreign", "other", {"@element": "SASReport"})
+    reports = folder_id(fake, "Reports")
+    # ярлык с именем нашего отчёта и ярлык на чужой отчёт
+    fake.references.append({"folder": reports, "name": "Sales", "contentType": "report",
+                            "uri": "/reports/reports/foreign-other"})
+    fake.references.append({"folder": reports, "name": "Shortcut", "contentType": "report",
+                            "uri": "/reports/reports/foreign-other"})
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, allow_delete=True)
+    assert report.summary["failed"] == 0, report.to_dict()
+    assert mutations(requests_mock) == []
+    assert "foreign-other" in fake.reports
+    assert content_actions(report)[("report", "Reports", "Sales")] == "skipped"
+    kept = _kept(report, "Reports")
+    assert "ярлык" in kept[("report", "Shortcut")]["reason"]
+    assert "Reports" not in report.to_dict()["content_unexpected"]
+
+
+def test_5b_service_file_with_our_name_is_error_not_put(requests_mock, tmp_path):
+    fake = fake_env()
+    fake.add_folder("rep", "Reports", "p2")
+    fake.add_file("svc", "limits.csv", "rep", b"<html/>", "text/html", typeDefName="file_jobForm")
+    report = run(requests_mock, tmp_path, fake)
+    entry = next(c for c in report.content if c["name"] == "limits.csv")
+    assert entry["action"] is None and "file_jobForm" in entry["error"]
+    assert not [m for m in mutations(requests_mock) if m[1].startswith("/files/")]
+    assert fake.files["svc"]["data"] == b"<html/>"
+
+
+def test_6_root_folder_by_path_not_by_name(requests_mock, tmp_path):
+    """Одноимённая вложенная папка /X/Env не должна приниматься за корень /Env."""
+    fake = FakeContentViya()
+    fake.add_folder("x", "X")
+    fake.add_folder("nested-env", "Env", "x")
+    fake.add_folder("nested-p2", "P2", "nested-env")
+    fake.add_folder("env", "Env")
+    fake.add_folder("p2", "P2", "env")
+    report = run(requests_mock, tmp_path, fake)
+    assert report.summary["failed"] == 0, report.to_dict()
+    reports = [f for f in fake.folders.values() if f["name"] == "Reports"]
+    assert [f["parent"] for f in reports] == ["p2"]
+    assert fake.report_by_name("Sales")["folder"] == reports[0]["id"]
+
+
+def test_6_report_with_folder_name_is_not_a_folder(requests_mock, tmp_path):
+    fake = fake_env()
+    fake.add_report("r-reports", "Reports", "p2", {"@element": "SASReport"})   # отчёт с именем папки
+    report = run(requests_mock, tmp_path, fake)
+    assert report.summary["failed"] == 0, report.to_dict()
+    folder = next(f for f in fake.folders.values() if f["name"] == "Reports")
+    assert folder["parent"] == "p2"
+    assert fake.report_by_name("Sales")["folder"] == folder["id"]
+    assert fake.reports["r-reports"]["folder"] == "p2"
+
+
+def test_9_file_created_under_other_name_is_deleted(requests_mock, tmp_path):
+    fake = fake_env()
+    fake.rename_on_create["limits.csv"] = "limits (1).csv"
+    report = run(requests_mock, tmp_path, fake)
+    entry = next(c for c in report.content if c["name"] == "limits.csv")
+    assert entry["action"] is None and "limits (1).csv" in entry["error"]
+    deletes = [m for m in mutations(requests_mock) if m[0] == "DELETE"]
+    assert len(deletes) == 1 and deletes[0][1].startswith("/files/files/")
+    assert fake.file_by_name("limits (1).csv") is None
+
+
+def test_11_job_module_folder_content_is_listed_not_deleted(requests_mock, tmp_path):
+    fake = fake_env()
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]").replace(
+        "managed_folders: [Reports]", "managed_folders: []")
+    run(requests_mock, tmp_path, fake, content={}, deploy=deploy, jobs=JOBS)
+    reports = folder_id(fake, "Reports")
+    fake.add_report("foreign-in", "Old report", reports, {"@element": "SASReport"})
+    fake.add_file("old-csv", "old.csv", reports, b"x", "text/csv", typeDefName="file")
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content={}, deploy=deploy, jobs=JOBS, allow_delete=True)
+    assert report.summary["failed"] == 0, report.to_dict()
+    assert mutations(requests_mock) == []
+    kept = _kept(report, "Reports")
+    assert set(kept) == {("report", "Old report"), ("file", "old.csv")}
+    assert all("managed_folders" in m["reason"] for m in kept.values())
+    assert "Old report" in report.to_text()
+
+
+def test_13_content_disposition_non_ascii():
+    value = content_mod.content_disposition("Лимиты 2026.csv")
+    value.encode("latin-1")                                   # заголовок HTTP передаётся
+    assert 'filename="?????? 2026.csv"' in value
+    assert "filename*=UTF-8''%D0%9B%D0%B8%D0%BC%D0%B8%D1%82%D1%8B%202026.csv" in value
+    assert "filename*" not in content_mod.content_disposition("limits.csv")
+    assert content_mod.content_disposition('a"b.csv') == 'attachment; filename="a\\"b.csv"'
