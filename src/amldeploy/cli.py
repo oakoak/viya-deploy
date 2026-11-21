@@ -91,10 +91,16 @@ def build_parser():
                                        "(jobs-конфиг и content/*.job), отчёты и файлы (content/)")
     pd.add_argument("--dry-run", action="store_true")
     pd.add_argument("--allow-delete", action="store_true",
-                    help="удалить лишнее: объекты в папках модулей джобов; отчёты и файлы, которых нет в сборке, — во "
-                         "всём дереве под root_folder_path, если в сборке есть дерево content/ (служебные файлы "
-                         "джобов и ярлыки не удаляются никогда)")
-    pd.add_argument("--allow-delete-orphans", action="store_true")
+                    help="удалить лишнее: объекты (job definitions и т.п.) в папках модулей джобов; отчёты и файлы, "
+                         "которых нет в сборке, — во всём дереве под root_folder_path, если в сборке есть дерево "
+                         "content/ (папки, служебные файлы джобов и ярлыки не удаляются никогда)")
+    pd.add_argument("--allow-delete-orphans", action="store_true",
+                    help="удалить наши jobRequest-сироты (метка managedBy, jobKey не из сборки) вместе с расписаниями")
+    pd.add_argument("--max-delete", dest="max_delete", type=_non_negative_int, default=None, metavar="N",
+                    help="предохранитель: если с --allow-delete/--allow-delete-orphans набирается больше N удалений "
+                         "(отчёты, файлы, объекты папок модулей, сироты; сирота с расписанием — один объект), не "
+                         "удаляется ничего и деплой завершается с ошибкой (и в --dry-run); по умолчанию 20, "
+                         "0 — удалять запрещено")
     _add_takeover_flags(pd)
 
     pc = sub.add_parser("cleanup-history",
@@ -130,6 +136,16 @@ def _label(text):
         raise argparse.ArgumentTypeError(str(e))
 
 
+def _non_negative_int(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' — не целое число")
+    if value < 0:
+        raise argparse.ArgumentTypeError("не может быть отрицательным")
+    return value
+
+
 def _positive_int(text):
     try:
         value = int(text)
@@ -141,12 +157,13 @@ def _positive_int(text):
 
 
 def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
-              config_path=None, schema_path=None, build_dir=None, adopt=(), takeover_ids=()):
-    """Код возврата: 1, если в отчёте есть ошибки (джобы, preflight, сбой удаления при перехвате)."""
+              config_path=None, schema_path=None, build_dir=None, adopt=(), takeover_ids=(), max_delete=None):
+    """Код возврата: 1, если в отчёте есть ошибки (джобы, preflight, сбой удаления при перехвате, сработавший
+    предохранитель удаления — и в dry-run)."""
     from amldeploy.viya import deploy as viya_deploy
-    kwargs = {}
+    kwargs = {"max_delete": viya_deploy.DEFAULT_MAX_DELETE if max_delete is None else max_delete}
     if build_dir:  # иначе deploy.run берёт сборку custom_config/current и её deploy.yaml
-        kwargs = {"config_path": config_path, "schema_path": schema_path, "build_dir": build_dir}
+        kwargs.update(config_path=config_path, schema_path=schema_path, build_dir=build_dir)
     report = viya_deploy.run(
         settings, dry_run=dry_run, allow_delete=allow_delete, allow_delete_orphans=allow_delete_orphans,
         adopt=list(adopt or ()), takeover_ids=list(takeover_ids or ()), **kwargs
@@ -223,7 +240,8 @@ def main(argv=None):
     if args.command == "deploy":
         return _run_viya(
             settings, dry_run=args.dry_run,
-            allow_delete=args.allow_delete, allow_delete_orphans=args.allow_delete_orphans, **flags
+            allow_delete=args.allow_delete, allow_delete_orphans=args.allow_delete_orphans,
+            max_delete=args.max_delete, **flags
         )
 
     if args.command == "cleanup-history":

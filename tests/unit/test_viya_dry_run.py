@@ -219,7 +219,8 @@ def state_module_missing():
 
 def state_exists():
     """Папка модуля есть: job_a изменился (код) и стоит на другом расписании, job_b без изменений, но
-    расписание у него в конфиге убрано; в папке лишняя пустая подпапка; плюс orphan."""
+    расписание у него в конфиге убрано; в папке лишняя пустая подпапка (не удаляется, только в отчёте); плюс
+    orphan."""
     fake = state_module_missing()
     fake.add_folder("mod1", "mod1", "jobs")
     fake.add_folder("junk", "junk", "mod1")
@@ -350,9 +351,10 @@ def test_dry_run_existing_folder_reports_planned_changes(requests_mock, tmp_path
     data = report.to_dict()
     assert data["folders"]["mod1"]["action"] == "exists"
     assert data["deleted"] == []
-    assert sorted((d["kind"], d["name"]) for d in data["would_delete"]) == [
-        ("jobRequest (orphan)", "gone"), ("member", "junk"),
-    ]
+    # лишняя пустая подпапка junk не удаляется (решение владельца 2026-11-21) — только в отчёте
+    assert sorted((d["kind"], d["name"]) for d in data["would_delete"]) == [("jobRequest (orphan)", "gone")]
+    assert data["content_folders_not_in_build"] == ["mod1/junk"]
+    assert data["delete_guard"] == {"limit": 20, "count": 1, "by_kind": {"jobRequest (orphan)": 1}, "blocked": False}
 
 
 def test_dry_run_existing_definition_without_request_reports_would_create(requests_mock, tmp_path):

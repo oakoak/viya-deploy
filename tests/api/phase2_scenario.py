@@ -21,7 +21,7 @@ requests.Session.request обёрнут счётчиком: каждый HTTP-з
   s6     --allow-delete убирает всё дерево под корнем: лишние отчёт и файл во вложенной подпапке Reports/Sub
          (она есть в сборке) и в папке Stray (её нет в сборке) -> удалены, сами папки целы, Stray — в
          content_folders_not_in_build; служебный файл джоба (typeDefName=file_jobForm) в Reports и чужой отчёт в
-         Other -> целы; сначала --dry-run
+         Other -> целы; сначала --dry-run (предохранитель --max-delete: 4 удаления < 20, не срабатывает)
   s7     нормализация: PUT content -> GET content (дважды), какие поля сервер меняет; совпадает ли
          normalize(PUT) с normalize(GET), хватает ли content.REPORT_VOLATILE_KEYS
   s8     очистка всего scratch и проверка
@@ -541,6 +541,9 @@ def step_s6():
     check(r["mutating"] == [] and wd == expected_wd, f"dry-run: 0 изменений, будет удалено ровно лишнее: {wd}")
     check(r["report"].get("content_folders_not_in_build") == ["Stray"],
           f"dry-run: папка Stray — «нет в сборке»: {r['report'].get('content_folders_not_in_build')}")
+    guard = r["report"].get("delete_guard") or {}
+    check(guard.get("count") == 4 and guard.get("blocked") is False,
+          f"dry-run: предохранитель — 4 удаления, ниже порога 20: {guard}")
     r = run_cli("s6_deploy", "deploy", "--allow-delete")
     dels = sorted(m["path"] for m in r["mutating"] if m["method"] == "DELETE")
     check(dels == sorted([f"/files/files/{d['extra_sub_file']}", f"/reports/reports/{d['extra_sub_report']}",

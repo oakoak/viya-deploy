@@ -558,7 +558,7 @@ def test_no_content_tree_no_content_cleanup_even_with_allow_delete(requests_mock
     вне папок модулей, ошибки листинга не возникают), причина — в отчёте (content_cleanup_skipped), лишних нет."""
     fake = fake_env()
     run(requests_mock, tmp_path, fake, content=content or {}, deploy=deploy, jobs=JOBS)
-    # подпапка — не в папке модуля: лишние подпапки модуля убирает (как в v2) cleanup джобов, это не шаг content
+    # подпапка — в папке Extra (не модуль): тест про обход дерева шагом content, а не про подпапки модуля
     _foreign_everywhere(fake, sub_parent="Extra")
     fake.deny_get["/folders/folders/extra/members"] = 403       # обход дерева дал бы ошибку листинга (rc=1)
     requests_mock.reset_mock()
@@ -585,7 +585,7 @@ def test_v1_tree_with_only_job_dirs_does_not_clean_reports_and_files(requests_mo
     fake = fake_env()
     content = {"Reports/j2.job/job.yaml": "code: '%put j2;'\n"}
     run(requests_mock, tmp_path, fake, content=content)
-    _foreign_everywhere(fake, sub_parent="Extra")   # подпапки модуля — политика cleanup джобов, не шаг content
+    _foreign_everywhere(fake, sub_parent="Extra")   # подпапка вне папки модуля — проверяется только шаг content
     requests_mock.reset_mock()
     report = run(requests_mock, tmp_path, fake, content=content, allow_delete=True)
     assert report.summary["failed"] == 0, report.to_dict()

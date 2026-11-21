@@ -9,9 +9,10 @@
    deploy.yaml legacy.JOB_EXPIRES_AFTER. expires_after — ключ деплоя, в job definition не уходит;
    у джоба без расписания он игнорируется с предупреждением. Наши orphan jobRequest, которые не
    удаляются в этом прогоне (нет --allow-delete-orphans), получают срок job_expires_after проекта.
-3) лишние объекты/пустые папки в папках модулей — report-only, либо удаление под allow_delete (ожидаемые имена —
+3) лишние объекты в папках модулей — report-only, либо удаление под allow_delete (ожидаемые имена —
    джобы модуля, объекты content/ и подпапки сборки; ярлыки и члены без uri не удаляются никогда — kept_members;
-   ошибка DELETE объекта — в report.failed, прогон продолжается).
+   ошибка DELETE объекта — в report.failed, прогон продолжается). Подпапки модуля не из сборки (пустые и непустые)
+   не удаляются никогда — только в отчёте (content_folders_not_in_build), как папки не из сборки у шага content.
 3a) перехват --takeover-id (фаза 4); 3b) отчёты и файлы дерева content/ и уборка отчётов/файлов во всём дереве
    под root_folder_path (viya/content.py, фаза 2; без отчётов и файлов content/ в сборке — уборка пропущена,
    дерево не обходится) — после перехватов; ошибки шага (объект, папка, шаг целиком) — в report.failed, отчёт
@@ -19,6 +20,13 @@
 4) анализ jobRequest/scheduler по всему окружению: наши orphan, чужие на наших job'ах, битые ссылки.
    Без джобов в сборке срок хранения и удаление orphan не выполняются (даже с allow_delete_orphans) —
    защита от случайно пустой сборки; в отчёте — orphans_skipped с причиной.
+4a) предохранитель от массового удаления (viya/delete_guard.py): шаги 3, 3b и 4 удаления лишнего только
+   ПЛАНИРУЮТ; после шага 4 все запланированные удаления считаются разом (до первого DELETE лишнего объекта): больше
+   max_delete (--max-delete, дефолт 20; 0 — удалять запрещено) -> не удаляется ничего, ошибка delete_guard
+   (failed -> rc=1), сиротам приводится срок хранения, как без --allow-delete-orphans; иначе удаления выполняются в
+   порядке шагов (модули, отчёты/файлы, сироты). dry-run считает так же: превышение — та же ошибка (rc=1), would_delete
+   пуст; в пределах — would_delete. Создание/обновление джобов, расписаний, отчётов и файлов, перехваты
+   --takeover-id (явные, поштучные) и снятие jobRequest по конфигу предохранитель не останавливает и не считает.
 5) отчёт (консоль + файл).
 
 dry-run: в Viya не уходит ни одного изменяющего запроса (POST/PUT/PATCH/DELETE), кроме получения
@@ -39,17 +47,21 @@ jobRequest, расписание, expiresAfter — тот же конвейер,
 Клиент Viya создаётся здесь (ленивая инициализация): реквизиты читаются из settings.env_file_path (viya-deploy.env или legacy-файл v2).
 Возвращает Report; решение о коде возврата принимает вызывающий (cli).
 """
+import functools
+
 import requests
 
 from amldeploy import audit_log, project_config
 from amldeploy.env_file import load_env
-from amldeploy.viya import (cleanup, content, folders, job_definitions, job_requests, load_jobs, orphans, preflight,
-                            scheduler)
+from amldeploy.viya import (cleanup, content, delete_guard, folders, job_definitions, job_requests, load_jobs, orphans,
+                            preflight, scheduler)
 from amldeploy.viya.client import ViyaClient
 from amldeploy.viya.config import model as model_mod
 from amldeploy.viya.folders import resolve_folder_path
 from amldeploy.viya.reporting import Report
 
+
+DEFAULT_MAX_DELETE = delete_guard.DEFAULT_MAX_DELETE
 
 # ключи jobs-конфига, относящиеся к деплою, а не к содержимому job definition
 _DEPLOY_ONLY_KEYS = ("expires_after",)
@@ -147,6 +159,36 @@ def _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_ru
         job_requests.delete_request(client, existing_req["id"])
 
 
+def _delete_member(client, report, folder_name, member, dry_run, log=print):
+    """Лишний объект папки модуля (выполняется после предохранителя). Ошибка — member_errors, прогон дальше."""
+    if dry_run:
+        log(f"[dry-run] будет удалён лишний объект '{member['name']}'")
+        report.add_would_delete("member", member)
+        return
+    try:
+        cleanup.delete_member(client, member)
+    except content.ERRORS as e:
+        message = content.error_text(e)
+        log(f"[cleanup] лишний объект '{member['name']}': ОШИБКА удаления — {message}")
+        report.add_member_error(folder_name, cleanup.summarize_member(member),
+                                f"удаление {member.get('uri')}: {message[:300]}")
+        return
+    report.add_deleted("member", member)
+    log(f"[cleanup] удалён лишний объект '{member['name']}'")
+
+
+def _delete_orphan(client, report, req, all_sched, dry_run, log=print):
+    """Наша сирота вместе с расписанием — один объект предохранителя."""
+    if dry_run:
+        log(f"[dry-run] orphan jobRequest '{req['name']}' будет удалён вместе с расписанием")
+        report.add_would_delete("jobRequest (orphan)", req)
+        return
+    scheduler.unschedule(client, req["id"], all_sched, dry_run=False, log=log)
+    job_requests.delete_request(client, req["id"])
+    report.add_deleted("jobRequest (orphan)", req)
+    log(f"[cleanup] orphan jobRequest '{req['name']}' удалён вместе с расписанием")
+
+
 def preflight_build(settings, build_dir, adopt=(), takeover_ids=(), insecure=False, log=print):
     """Preflight load-джобов сборки build_dir до переключения current (release/switch). Возвращает Report
     (ошибки — в summary.failed). Без load-джобов и флагов --adopt/--takeover-id — только валидация
@@ -162,7 +204,7 @@ def preflight_build(settings, build_dir, adopt=(), takeover_ids=(), insecure=Fal
 
 def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
         config_path=None, schema_path=None, report_prefix=None, insecure=False, log=print,
-        build_dir=None, adopt=(), takeover_ids=(), preflight_only=False):
+        build_dir=None, adopt=(), takeover_ids=(), preflight_only=False, max_delete=DEFAULT_MAX_DELETE):
     # проектный конфиг (deploy.yaml) — из каталога сборки: current/ или целевая/распакованная
     # сборка при switch/release --dry-run. Нет файла — legacy-дефолты v2.
     build_dir = build_dir or settings.current_link
@@ -210,6 +252,8 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
 
         all_job_definition_uris = []
         expected_job_keys = set()
+        # удаления лишнего (модули, отчёты/файлы, сироты) — только план; выполняются после предохранителя (4a)
+        planned = []
 
         for module in modules:
             folder_name = module["folder_name"]
@@ -291,27 +335,16 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
             report.set_unexpected_members(folder_name, [cleanup.summarize_member(m) for m in unexpected])
             report.set_kept_members(folder_name, cleanup.find_kept_members(members, log=log))
             # отчёты и файлы папки модуля — дело шага content (уборка всего дерева под root_folder_path)
+            # подпапки не из сборки не удаляются никогда (решение владельца 2026-11-21) — только в отчёт
+            report.add_folders_not_in_build(
+                f"{folder_name.strip('/')}/{name}" for name in cleanup.find_unexpected_subfolders(
+                    members, expected_names, log=log))
 
-            empty_folders = cleanup.find_empty_subfolders(client, unexpected) if unexpected else []
-            report.set_empty_folders(folder_name, [cleanup.summarize_member(m) for m in empty_folders])
-
-            if allow_delete and unexpected:
+            if allow_delete:
+                # ошибка одного объекта не обрывает прогон (member_errors); выполняется после предохранителя
                 for member in unexpected:
-                    if dry_run:
-                        log(f"[dry-run] будет удалён лишний объект '{member['name']}'")
-                        report.add_would_delete("member", member)
-                        continue
-                    try:
-                        cleanup.delete_member(client, member)
-                    except content.ERRORS as e:
-                        # ошибка одного объекта не обрывает прогон: takeovers, шаг content и сироты — дальше
-                        message = content.error_text(e)
-                        log(f"[cleanup] лишний объект '{member['name']}': ОШИБКА удаления — {message}")
-                        report.add_member_error(folder_name, cleanup.summarize_member(member),
-                                                f"удаление {member.get('uri')}: {message[:300]}")
-                        continue
-                    report.add_deleted("member", member)
-                    log(f"[cleanup] удалён лишний объект '{member['name']}'")
+                    planned.append(delete_guard.Planned("member", f"{folder_name}/{member['name']}", functools.partial(
+                        _delete_member, client, report, folder_name, member, log=log)))
 
         if pre.takeovers:
             log("\n--- Перевод под управление (--takeover-id) ---")
@@ -325,7 +358,7 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
         # отчёты и файлы дерева content/ + уборка дерева под root_folder_path (фаза 2) — после takeovers: сбой этого шага не
         # должен оставлять неисполненными перехваты фазы 4 и не должен ронять запись отчёта
         try:
-            content.deploy(client, model, report, dry_run=dry_run, allow_delete=allow_delete, log=log)
+            content.deploy(client, model, report, dry_run=dry_run, allow_delete=allow_delete, log=log, planned=planned)
         except content.ERRORS as e:
             message = content.error_text(e)
             log(f"[content] ОШИБКА шага content: {message}")
@@ -344,7 +377,23 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                       "пустой сборки; --allow-delete-orphans не действует), выше только анализ")
             log(f"[jobRequest] {reason}")
             report.set_orphans_skipped(reason)
-        if not no_jobs and not allow_delete_orphans:
+        if allow_delete_orphans and not no_jobs:
+            for req in orphan_report["_raw_orphan_requests"]:
+                planned.append(delete_guard.Planned("jobRequest (orphan)", req.get("name"), functools.partial(
+                    _delete_orphan, client, report, req, orphan_report["_all_scheduler_jobs"], log=log)))
+
+        # 4a) предохранитель: все удаления лишнего уже запланированы, ни одно ещё не выполнено
+        blocked = None
+        if allow_delete or allow_delete_orphans:
+            blocked = delete_guard.blocked_message(planned, max_delete, dry_run=dry_run)
+            report.set_delete_guard(max_delete, len(planned), delete_guard.by_kind(planned), blocked)
+            if blocked:
+                log(f"\n[delete-guard] ОШИБКА: {blocked}")
+            elif planned:
+                log(f"\n[delete-guard] удалений: {len(planned)}, порог --max-delete {max_delete} — выполняются")
+        orphans_kept = not allow_delete_orphans or bool(blocked)
+
+        if not no_jobs and orphans_kept:
             # наши сироты остаются в Viya (и, возможно, на расписании) -> срок хранения и им: дефолт проекта
             for req in orphan_report["_raw_orphan_requests"]:
                 try:
@@ -358,17 +407,9 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                 if action:
                     report.add_orphan_expires(req, action)
 
-        if allow_delete_orphans and not no_jobs and orphan_report["_raw_orphan_requests"]:
-            all_sched = orphan_report["_all_scheduler_jobs"]
-            for req in orphan_report["_raw_orphan_requests"]:
-                if dry_run:
-                    log(f"[dry-run] orphan jobRequest '{req['name']}' будет удалён вместе с расписанием")
-                    report.add_would_delete("jobRequest (orphan)", req)
-                    continue
-                scheduler.unschedule(client, req["id"], all_sched, dry_run=False, log=log)
-                job_requests.delete_request(client, req["id"])
-                report.add_deleted("jobRequest (orphan)", req)
-                log(f"[cleanup] orphan jobRequest '{req['name']}' удалён вместе с расписанием")
+        if not blocked:
+            for item in planned:
+                item.execute(dry_run=dry_run)
 
     except Exception:
         # отчёт о том, что уже сделано, пишется и при непредвиденном сбое (ошибка поднимается дальше)

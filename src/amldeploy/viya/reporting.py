@@ -23,7 +23,6 @@ class Report:
         }
         self.folders = {}              # folder_name -> {path, action: exists|created|would_create}
         self.unexpected_members = {}   # folder_name -> [member summary]
-        self.empty_folders = {}        # folder_name -> [member summary]
         # члены папок модулей, которые cleanup модулей не трогает никогда (ярлыки, нет uri): folder_name ->
         # [member summary + kind, reason]
         self.kept_members = {}
@@ -46,12 +45,17 @@ class Report:
         # отчёты/файлы, которые шаг content видит, но не удаляет никогда: ярлыки, служебные файлы джобов
         # (typeDefName): folder -> [{kind, name, uri, reason, ...}]
         self.content_kept = {}
-        # папки под root_folder_path, которых нет в сборке (не удаляются; верхний уровень каждой ветки)
+        # папки под root_folder_path, которых нет в сборке (не удаляются никогда; верхний уровень каждой ветки):
+        # от шага content и от cleanup модулей (подпапки папок модулей джобов) — одно правило «папки инструмент не
+        # удаляет», пути от root_folder_path, без повторов
         self.content_folders_not_in_build = []
         # почему уборка отчётов и файлов не выполнялась (нет дерева content/) — только анализ
         self.content_cleanup_skipped = None
         # почему действия над сиротами (срок хранения, удаление) не выполнялись — только анализ
         self.orphans_skipped = None
+        # предохранитель от массового удаления (deploy.py, --max-delete): {limit, count, by_kind, blocked[, message]};
+        # None — прогон без --allow-delete/--allow-delete-orphans
+        self.delete_guard = None
 
     def _module(self, folder_name):
         for m in self.modules:
@@ -91,10 +95,6 @@ class Report:
     def add_member_error(self, folder_name, member, error):
         self.member_errors.append(dict(member, folder_name=folder_name, error=error))
         self.summary["failed"] += 1
-
-    def set_empty_folders(self, folder_name, members):
-        if members:
-            self.empty_folders[folder_name] = members
 
     def set_orphans(self, orphans):
         self.orphans = {k: v for k, v in orphans.items() if not k.startswith("_")}
@@ -153,7 +153,19 @@ class Report:
             self.content_kept.setdefault(folder, []).extend(members)
 
     def set_content_folders_not_in_build(self, folders):
-        self.content_folders_not_in_build = list(folders)
+        self.add_folders_not_in_build(folders)
+
+    def add_folders_not_in_build(self, paths):
+        for path in paths:
+            if path not in self.content_folders_not_in_build:
+                self.content_folders_not_in_build.append(path)
+
+    def set_delete_guard(self, limit, count, by_kind, message=None):
+        """Итог предохранителя. message задан — удаление заблокировано: ошибка (failed -> rc=1)."""
+        self.delete_guard = {"limit": limit, "count": count, "by_kind": dict(by_kind), "blocked": bool(message)}
+        if message:
+            self.delete_guard["message"] = message
+            self.summary["failed"] += 1
 
     def set_content_cleanup_skipped(self, reason):
         self.content_cleanup_skipped = reason
@@ -168,7 +180,6 @@ class Report:
             "summary": self.summary,
             "modules": self.modules,
             "unexpected_members": self.unexpected_members,
-            "empty_folders": self.empty_folders,
             "kept_members": self.kept_members,
             "member_errors": self.member_errors,
             "orphans": self.orphans,
@@ -183,6 +194,7 @@ class Report:
             "content_folders_not_in_build": self.content_folders_not_in_build,
             "content_cleanup_skipped": self.content_cleanup_skipped,
             "orphans_skipped": self.orphans_skipped,
+            "delete_guard": self.delete_guard,
         }
 
     def to_text(self):
@@ -221,10 +233,10 @@ class Report:
             for m in self.member_errors:
                 lines.append(f"  {m['folder_name']}: {m['name']}: ОШИБКА: {m['error']}")
 
-        if self.empty_folders:
-            lines.append("\n--- Пустые папки ---")
-            for folder_name, members in self.empty_folders.items():
-                lines.append(f"  {folder_name}: {[m['name'] for m in members]}")
+        if self.content_folders_not_in_build:
+            lines.append("\n--- Папки, которых нет в сборке (папки не удаляются, только в отчёте) ---")
+            for path in self.content_folders_not_in_build:
+                lines.append(f"  {path}")
 
         if self.orphans:
             lines.append("\n--- Расписание: анализ jobRequest/scheduler ---")
@@ -258,6 +270,7 @@ class Report:
                 lines.append(f"  {d['kind']}: {d['name']} (id={d['id']})")
 
         lines.extend(self._takeover_lines())
+        lines.extend(self._delete_guard_lines())
 
         lines.append("\n=== Summary ===")
         for k, v in self.summary.items():
@@ -266,8 +279,7 @@ class Report:
         return "\n".join(lines)
 
     def _content_lines(self):
-        if not (self.content or self.content_unexpected or self.content_kept or self.content_folders_not_in_build
-                or self.content_cleanup_skipped):
+        if not (self.content or self.content_unexpected or self.content_kept or self.content_cleanup_skipped):
             return []
         lines = ["\n--- Отчёты и файлы ---"]
         for c in self.content:
@@ -280,14 +292,24 @@ class Report:
             hint = "уборка пропущена" if self.content_cleanup_skipped else "удаляются только с --allow-delete"
             lines.append(f"  лишние в папке {folder or '/'} ({hint}): "
                          f"{[m['kind'] + ' ' + m['name'] for m in members]}")
-        if self.content_folders_not_in_build:
-            lines.append(f"  папки, которых нет в сборке (не удаляются): {self.content_folders_not_in_build}")
         if self.content_cleanup_skipped:
             lines.append(f"  {self.content_cleanup_skipped}")
         for folder, members in self.content_kept.items():
             lines.append(f"  не удаляются в папке {folder or '/'}:")
             for m in members:
                 lines.append(f"    {m['kind']} {m['name']} ({m['uri']}): {m['reason']}")
+        return lines
+
+    def _delete_guard_lines(self):
+        g = self.delete_guard
+        if not g or not g["count"]:
+            return []
+        lines = ["\n--- Предохранитель удаления (--max-delete) ---"]
+        if g["blocked"]:
+            lines.append(f"  ОШИБКА: {g['message']}")
+        else:
+            kinds = ", ".join(f"{k}: {v}" for k, v in g["by_kind"].items())
+            lines.append(f"  удалений: {g['count']} ({kinds}), порог {g['limit']} — в пределах")
         return lines
 
     def _preflight_lines(self):

@@ -35,7 +35,8 @@ Reconcile отчётов VA и файлов SAS Content из дерева conten
 корня обход не выходит) и считает лишними отчёты и обычные файлы (typeDefName нет или "file" — его Files API
 ставит сам при POST), которых нет в сборке, — в папках из content/, в папках модулей jobs-конфига и в любых
 других подпапках корня. Лишние всегда в отчёте (content_unexpected); с --allow-delete удаляются (в dry-run —
-would_delete). Файлы со служебным typeDefName (file_jobForm, file_jobPrompts и любые другие) и ярлыки не
+would_delete) — не сразу: шаг кладёт удаление в planned (delete_guard.Planned), а deploy.py выполняет все
+запланированные удаления после анализа всех шагов, если их не больше --max-delete (предохранитель). Файлы со служебным typeDefName (file_jobForm, file_jobPrompts и любые другие) и ярлыки не
 удаляются никогда — они в отчёте с пометкой (content_kept); job definitions и папки этот шаг не трогает. Папки
 в Viya, которых нет в сборке (DeployModel.build_folders), не удаляются, а только показываются
 (content_folders_not_in_build, верхний уровень каждой такой ветки); их отчёты и файлы — лишние, как везде.
@@ -55,13 +56,14 @@ would_delete). Файлы со служебным typeDefName (file_jobForm, fil
 Ошибки (requests.RequestException, PreconditionFailed, RuntimeError, ValueError) ловятся на уровне объекта,
 папки и шага целиком (deploy.py) и пишутся в report (failed -> ненулевой код возврата).
 """
+import functools
 import hashlib
 import json
 from urllib.parse import quote as url_quote
 
 import requests
 
-from amldeploy.viya import filters, folders
+from amldeploy.viya import delete_guard, filters, folders
 from amldeploy.viya.client import PreconditionFailed
 
 REPORT_MEDIA = "application/vnd.sas.report+json"
@@ -283,10 +285,33 @@ def _service_reason(member):
     return f"служебный файл (typeDefName={folders.service_type(member)}), не удаляется"
 
 
-def cleanup_folder(client, members, folder_rel, expected, report, delete=False, dry_run=False, log=print):
+def _delete_object(client, report, kind, folder_rel, member, uri, dry_run, log=print):
+    """Удаление одного лишнего отчёта/файла (выполняет deploy.py после предохранителя). Ошибка — в отчёт."""
+    where = folder_rel or "/"
+    item = {"id": uri.rsplit("/", 1)[-1], "name": member.get("name")}
+    if dry_run:
+        log(f"[dry-run] {kind} '{member['name']}' в '{where}' будет удалён")
+        report.add_content_result(kind, folder_rel, member["name"], "would_delete")
+        report.add_would_delete(kind, item)
+        return
+    try:
+        client.delete(uri)
+    except ERRORS as e:
+        log(f"[content] {kind} '{member['name']}': ОШИБКА удаления — {error_text(e)}")
+        report.add_content_result(kind, folder_rel, member["name"], None,
+                                  error=f"удаление {uri}: {error_text(e)[:300]}")
+        return
+    log(f"[cleanup] {kind} '{member['name']}' в '{where}' удалён")
+    report.add_content_result(kind, folder_rel, member["name"], "deleted")
+    report.add_deleted(kind, item)
+
+
+def cleanup_folder(client, members, folder_rel, expected, report, delete=False, dry_run=False, log=print,
+                   planned=None):
     """Отчёты и обычные файлы папки (members — её листинг), которых нет в сборке (expected — {(kind, name)}): в
-    отчёт; с delete — удалить (dry-run: would_delete). Ярлыки и файлы со служебным typeDefName не трогаются, а
-    попадают в отчёт с пометкой (content_kept)."""
+    отчёт; с delete — запланировать удаление в planned (список delete_guard.Planned; выполняет deploy.py после
+    предохранителя, в dry-run — would_delete). Ярлыки и файлы со служебным typeDefName не трогаются, а попадают в
+    отчёт с пометкой (content_kept)."""
     extra, kept = [], []
     for member in members:
         kind = folders.member_kind(member)
@@ -317,25 +342,12 @@ def cleanup_folder(client, members, folder_rel, expected, report, delete=False, 
         except RuntimeError as e:
             report.add_content_result(kind, folder_rel, member.get("name"), None, error=str(e))
             continue
-        item = {"id": uri.rsplit("/", 1)[-1], "name": member.get("name")}
-        if dry_run:
-            log(f"[dry-run] {kind} '{member['name']}' в '{where}' будет удалён")
-            report.add_content_result(kind, folder_rel, member["name"], "would_delete")
-            report.add_would_delete(kind, item)
-            continue
-        try:
-            client.delete(uri)
-        except ERRORS as e:
-            log(f"[content] {kind} '{member['name']}': ОШИБКА удаления — {error_text(e)}")
-            report.add_content_result(kind, folder_rel, member["name"], None,
-                                      error=f"удаление {uri}: {error_text(e)[:300]}")
-            continue
-        log(f"[cleanup] {kind} '{member['name']}' в '{where}' удалён")
-        report.add_content_result(kind, folder_rel, member["name"], "deleted")
-        report.add_deleted(kind, item)
+        planned.append(delete_guard.Planned(kind, f"{where}/{member.get('name')}", functools.partial(
+            _delete_object, client, report, kind, folder_rel, member, uri, log=log)))
 
 
-def cleanup_tree(client, root, root_uri, expected, build_folders, report, delete=False, dry_run=False, log=print):
+def cleanup_tree(client, root, root_uri, expected, build_folders, report, delete=False, dry_run=False, log=print,
+                 planned=None):
     """Обход дерева под корнем root (root_uri) в ширину: в каждой папке — cleanup_folder. expected — {папка от
     корня: {(kind, name)}}; build_folders — папки сборки ('' — корень). Обходятся только подпапки type=child,
     каждая один раз. Ошибка листинга папки — в отчёт, её поддерево пропускается, остальные обходятся дальше.
@@ -362,7 +374,7 @@ def cleanup_tree(client, root, root_uri, expected, build_folders, report, delete
                     not_in_build.append(child)
                 queue.append((child, folders.member_uri(m)))
         cleanup_folder(client, members, rel, expected.get(rel, set()), report, delete=delete, dry_run=dry_run,
-                       log=log)
+                       log=log, planned=planned)
     return not_in_build
 
 
@@ -379,9 +391,13 @@ def _record_error(report, kind, folder, name, e, log):
     report.add_content_result(kind, folder, name, None, error=message)
 
 
-def deploy(client, model, report, dry_run=False, allow_delete=False, log=print):
+def deploy(client, model, report, dry_run=False, allow_delete=False, log=print, planned=None):
     """Отчёты и файлы дерева content/ + уборка всего дерева под root_folder_path. Ошибки объекта и папки — в отчёт
-    (failed), остальные объекты и папки обрабатываются дальше. Ошибку шага целиком ловит вызывающий (deploy.py)."""
+    (failed), остальные объекты и папки обрабатываются дальше. Ошибку шага целиком ловит вызывающий (deploy.py).
+    С allow_delete удаления лишних только планируются в planned (список delete_guard.Planned) — выполняет их
+    вызывающий после предохранителя."""
+    if allow_delete and planned is None:
+        raise ValueError("content.deploy: allow_delete без planned — удаления выполняет вызывающий (delete_guard)")
     tree = model.content
     if not model.root_folder_path:
         return
@@ -429,7 +445,7 @@ def deploy(client, model, report, dry_run=False, allow_delete=False, log=print):
         log(f"[content] папки '{root}' в Viya нет — убирать нечего")
         return
     not_in_build = cleanup_tree(client, root, root_uri, expected, model.build_folders(), report,
-                                delete=allow_delete, dry_run=dry_run, log=log)
+                                delete=allow_delete, dry_run=dry_run, log=log, planned=planned)
     if not_in_build:
         log(f"[content] папки нет в сборке (не удаляются, их отчёты и файлы — лишние): {not_in_build}")
         report.set_content_folders_not_in_build(not_in_build)
