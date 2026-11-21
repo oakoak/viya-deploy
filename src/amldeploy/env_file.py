@@ -21,6 +21,9 @@
   VIYA_CA_BUNDLE      путь к CA-сертификату(ам) для проверки TLS
   VIYA_VERIFY_TLS     true/false/1/0/yes/no, дефолт true
   VIYA_TIMEOUT        таймаут одного HTTP-запроса, секунды, дефолт 60
+Прочие ключи среды:
+  VIYA_CAS_SERVER     имя CAS-сервера для load-джобов (serverId casl-определения); не задан —
+                      единственный сервер из GET /casManagement/servers, несколько — ошибка preflight
 * Если VIYA_URL нет, но есть legacy-ключи v2 (legacy.VIYA_KEYS: tenant/host/user/password), URL строится как
   https://<tenant>.<host>, логин/пароль берутся из legacy-ключей, выводится предупреждение.
 """
@@ -38,6 +41,7 @@ KEY_VIYA_CLIENT_SECRET = "VIYA_CLIENT_SECRET"
 KEY_VIYA_CA_BUNDLE = "VIYA_CA_BUNDLE"
 KEY_VIYA_VERIFY_TLS = "VIYA_VERIFY_TLS"
 KEY_VIYA_TIMEOUT = "VIYA_TIMEOUT"
+KEY_VIYA_CAS_SERVER = "VIYA_CAS_SERVER"  # CAS-сервер load-джобов (viya/preflight.py)
 
 DEFAULT_CLIENT_ID = "sas.cli"  # публичный CLI-клиент Viya без секрета
 DEFAULT_CLIENT_SECRET = ""

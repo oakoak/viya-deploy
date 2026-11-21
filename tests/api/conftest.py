@@ -9,6 +9,7 @@
 контент дев-стенда не трогается. allow_delete_orphans в тестах НЕ используется (он глобальный).
 """
 import os
+import time
 import uuid
 
 import pytest
@@ -102,7 +103,13 @@ def _cleanup(client, root_path, module):
         pass
 
 
+FOLDER_DELETE_ATTEMPTS = 5
+FOLDER_DELETE_PAUSE = 3
+_sleep = time.sleep
+
+
 def _delete_folder_tree(client, folder_uri):
+    """Удалить папку со всем содержимым. True — папки больше нет; False — не удалилась (с предупреждением)."""
     try:
         members = folders.get_folder_members(client, folder_uri)
     except Exception:
@@ -116,7 +123,19 @@ def _delete_folder_tree(client, folder_uri):
                 client.delete(uri)
             except Exception:
                 pass
-    try:
-        client.delete(folder_uri)
-    except Exception:
-        pass
+    # DELETE папки сразу после удаления её содержимого на стенде иногда не проходит (2026-11-21: пустая
+    # LOAD осталась) — повторяем с паузой и сообщаем, если папка так и не удалилась
+    for attempt in range(FOLDER_DELETE_ATTEMPTS):
+        try:
+            client.delete(folder_uri)
+        except Exception:
+            pass
+        try:
+            if client.get_json(folder_uri) is None:
+                return True
+        except Exception:
+            pass
+        if attempt + 1 < FOLDER_DELETE_ATTEMPTS:
+            _sleep(FOLDER_DELETE_PAUSE)
+    print(f"[teardown] ВНИМАНИЕ: папка {folder_uri} не удалена за {FOLDER_DELETE_ATTEMPTS} попыток — удалите вручную")
+    return False

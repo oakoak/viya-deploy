@@ -3,7 +3,7 @@
   build              собрать архив (content_dirs) из git     [dev/CI]
   list               показать распакованные сборки           [сервер]
   switch <name>      переключиться на сборку (+ Viya)         [сервер]
-  release <archive>  распаковать, переключить, задеплоить     [сервер]
+  release <archive>  распаковать, preflight, переключить, задеплоить [сервер]
   deploy             только деплой job'ов/расписаний в Viya   [сервер]
   cleanup-history    удалить старые запуски наших джобов      [сервер]
 
@@ -49,6 +49,15 @@ def _add_common(p):
                    help="НЕ проверять TLS-сертификат Viya (небезопасно; лучше VIYA_CA_BUNDLE в env-файле)")
 
 
+def _add_takeover_flags(p):
+    p.add_argument("--adopt", action="append", default=[], metavar="FOLDER/JOB",
+                   help="load-джоб: принять под управление одноимённое определение без нашей метки "
+                        "(обновить PUT на месте, в т.ч. Compute -> casl); повторяемый")
+    p.add_argument("--takeover-id", dest="takeover_id", action="append", default=[], metavar="ID",
+                   help="id чужого jobRequest Data Explorer/casl, грузящего ту же таблицу, что наш load-джоб: "
+                        "удалить его и его расписание после успешного деплоя (с резервной копией); повторяемый")
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog=_prog_name(),
                                 description="Сборка и разворачивание контента SAS Viya: архив из git, "
@@ -69,17 +78,20 @@ def build_parser():
     ps.add_argument("--no-viya", action="store_true", help="не передеплоивать job'ы/расписания в Viya")
     ps.add_argument("--dry-run", action="store_true",
                     help="ничего не менять: проверить сборку, Viya-шаг в dry-run на её конфиге")
+    _add_takeover_flags(ps)
 
     pr = sub.add_parser("release", help="распаковать архив, переключить симлинки, задеплоить Viya")
     pr.add_argument("archive")
     pr.add_argument("--no-viya", action="store_true", help="не деплоить job'ы/расписания в Viya")
     pr.add_argument("--dry-run", action="store_true",
                     help="ничего не менять на диске: проверить архив и конфиг из него, Viya-шаг в dry-run")
+    _add_takeover_flags(pr)
 
     pd = sub.add_parser("deploy", help="только деплой job'ов/расписаний в Viya по текущему jobs/config.yaml")
     pd.add_argument("--dry-run", action="store_true")
     pd.add_argument("--allow-delete", action="store_true")
     pd.add_argument("--allow-delete-orphans", action="store_true")
+    _add_takeover_flags(pd)
 
     pc = sub.add_parser("cleanup-history",
                         help="удалить старые запуски наших джобов (по метке managedBy) вместе с логами")
@@ -125,15 +137,24 @@ def _positive_int(text):
 
 
 def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
-              config_path=None, schema_path=None, build_dir=None):
+              config_path=None, schema_path=None, build_dir=None, adopt=(), takeover_ids=()):
+    """Код возврата: 1, если в отчёте есть ошибки (джобы, preflight, сбой удаления при перехвате)."""
     from amldeploy.viya import deploy as viya_deploy
     kwargs = {}
     if build_dir:  # иначе deploy.run берёт сборку custom_config/current и её deploy.yaml
         kwargs = {"config_path": config_path, "schema_path": schema_path, "build_dir": build_dir}
     report = viya_deploy.run(
         settings, dry_run=dry_run, allow_delete=allow_delete, allow_delete_orphans=allow_delete_orphans,
-        **kwargs
+        adopt=list(adopt or ()), takeover_ids=list(takeover_ids or ()), **kwargs
     )
+    return 1 if report.summary["failed"] else 0
+
+
+def _preflight_build(settings, build_dir, adopt, takeover_ids):
+    """Preflight load-джобов сборки до переключения current: 1 — есть ошибки."""
+    from amldeploy.viya import deploy as viya_deploy
+    report = viya_deploy.preflight_build(settings, build_dir, adopt=list(adopt or ()),
+                                         takeover_ids=list(takeover_ids or ()))
     return 1 if report.summary["failed"] else 0
 
 
@@ -149,7 +170,17 @@ def main(argv=None):
         release_mod.list_builds(settings)
         return 0
 
+    flags = {"adopt": getattr(args, "adopt", []), "takeover_ids": getattr(args, "takeover_id", [])}
+
     if args.command == "switch":
+        if not args.no_viya and not args.dry_run:
+            # preflight load-джобов целевой сборки — до переключения current
+            from amldeploy import names
+            target = names.build_dir(settings.build_root, args.name, source="switch")
+            if os.path.isdir(target) and _preflight_build(settings, target, **flags):
+                print(f"{_prog_name()} switch: preflight сборки '{args.name}' не пройден, current НЕ переключён",
+                      file=sys.stderr)
+                return 1
         release_mod.switch_to_build(settings, args.name, dry_run=args.dry_run)
         if args.no_viya:
             return 0
@@ -160,8 +191,8 @@ def main(argv=None):
             project = project_config.load_from_dir(build_dir)
             return _run_viya(settings, dry_run=True,
                              config_path=project.config_path(build_dir),
-                             schema_path=project.schema_path(build_dir), build_dir=build_dir)
-        return _run_viya(settings)
+                             schema_path=project.schema_path(build_dir), build_dir=build_dir, **flags)
+        return _run_viya(settings, **flags)
 
     if args.command == "release":
         if args.dry_run:
@@ -169,18 +200,26 @@ def main(argv=None):
             if not args.no_viya:
                 def viya_step(config_path, schema_path, build_dir):
                     return _run_viya(settings, dry_run=True, config_path=config_path,
-                                     schema_path=schema_path, build_dir=build_dir)
+                                     schema_path=schema_path, build_dir=build_dir, **flags)
             _name, rc = release_mod.dry_run_archive(settings, args.archive, viya_step=viya_step)
             return rc
-        release_mod.deploy_archive(settings, args.archive)
+        check = None
+        if not args.no_viya:
+            def check(build_dir):
+                return _preflight_build(settings, build_dir, **flags)
+        try:
+            release_mod.deploy_archive(settings, args.archive, pre_switch_check=check)
+        except release_mod.PreflightFailed as e:
+            print(f"{_prog_name()} release: {e}", file=sys.stderr)
+            return 1
         if args.no_viya:
             return 0
-        return _run_viya(settings)
+        return _run_viya(settings, **flags)
 
     if args.command == "deploy":
         return _run_viya(
             settings, dry_run=args.dry_run,
-            allow_delete=args.allow_delete, allow_delete_orphans=args.allow_delete_orphans,
+            allow_delete=args.allow_delete, allow_delete_orphans=args.allow_delete_orphans, **flags
         )
 
     if args.command == "cleanup-history":

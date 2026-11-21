@@ -13,7 +13,10 @@
   активная сборка никогда не удаляется и не перезаписывается: повторный release активного имени
   ставится в build/<name>-<BUILD_COMMIT[:8]> (или -<YYYYmmddHHMMSS>), затем атомарный swap current;
   старый каталог остаётся для отката (switch <name>);
-- dry-run (dry_run_archive, switch_to_build(dry_run=True)) ничего не меняет в custom_config.
+- dry-run (dry_run_archive, switch_to_build(dry_run=True)) ничего не меняет в custom_config;
+- pre_switch_check (deploy_archive): проверка распакованной сборки ДО переключения current — CLI
+  передаёт сюда preflight load-джобов (viya/preflight.py). Ненулевой код -> PreflightFailed, current
+  не переключается, сборка остаётся в build/<name> неактивной.
 """
 import os
 import shutil
@@ -28,6 +31,10 @@ INCOMING_PREFIX = ".incoming-"
 TRASH_PREFIX = ".trash-"
 
 CURRENT_MARKER = ".current"
+
+
+class PreflightFailed(RuntimeError):
+    """Проверка сборки до переключения current (pre_switch_check) не пройдена."""
 
 def ensure_scripts_executable(build_dir, log=print):
     """Проставить +x всем *.sh в распакованной сборке.
@@ -242,8 +249,11 @@ def _install_build(settings, extracted, target, build_name, log):
     shutil.rmtree(trash, ignore_errors=True)
 
 
-def deploy_archive(settings, archive_path, log=print):
-    """Распаковать архив в build/<name>/ (с проверкой FORMAT_VERSION) и переключиться на него."""
+def deploy_archive(settings, archive_path, log=print, pre_switch_check=None):
+    """Распаковать архив в build/<name>/ (с проверкой FORMAT_VERSION) и переключиться на него.
+
+    pre_switch_check(build_dir) -> код: вызывается на распакованной сборке до переключения current;
+    ненулевой код -> PreflightFailed (current не переключён, сборка остаётся неактивной)."""
     if not os.path.isfile(archive_path):
         raise RuntimeError(f"Файл '{archive_path}' не найден")
 
@@ -282,6 +292,12 @@ def deploy_archive(settings, archive_path, log=print):
         finally:
             shutil.rmtree(incoming, ignore_errors=True)
 
+        if pre_switch_check is not None:
+            rc = pre_switch_check(target)
+            if rc:
+                raise PreflightFailed(
+                    f"preflight сборки '{install_name}' не пройден: current НЕ переключён, сборка лежит в "
+                    f"{target} неактивной; исправьте причину и повторите release (или switch {install_name})")
         switch_to_build(settings, install_name, log=log)
         audit_log.log_action("release-finish", "OK", detail, settings.audit_log_path, log=log)
         return install_name

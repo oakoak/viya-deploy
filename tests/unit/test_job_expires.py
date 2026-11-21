@@ -32,12 +32,17 @@ HOST = "https://viya.example.local"
 PKG_SCHEMA_TEXT = open(project_config.package_schema_path(), encoding="utf-8").read()
 
 # legacy-схема AML v2: у джоба required [name, code], additionalProperties false, без expires_after
+# и load (фаза 4: в пакетной схеме required [name] + oneOf code | load)
 def _legacy_schema_text():
     import yaml
     schema = yaml.safe_load(PKG_SCHEMA_TEXT)
     job = schema["properties"]["modules"]["items"]["properties"]["jobs"]["items"]
-    job["properties"].pop("expires_after", None)
-    assert job["required"] == ["name", "code"] and job["additionalProperties"] is False
+    for key in ("expires_after", "load"):
+        job["properties"].pop(key, None)
+    job.pop("oneOf", None)
+    job.pop("description", None)
+    job["required"] = ["name", "code"]
+    assert job["additionalProperties"] is False
     return yaml.safe_dump(schema, allow_unicode=True)
 
 

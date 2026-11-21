@@ -258,7 +258,7 @@
   - unit-тесты с requests-mock: create, update, skip, 412-retry;
   - api-сценарий для владельца: отчёт и CSV в scratch-папке.
 
-### [ ] Фаза 4: Джобы загрузки таблиц в CAS (casl)
+### [ ] Фаза 4: Джобы загрузки таблиц в CAS (casl) — проверено offline и api-сценарием в scratch 2026-11-21; не проверены запуск по расписанию и вид лога в Monitoring
 - **Основание.** Исследование, разд. 7–8. UI Data Explorer создаёт jobRequest-прокси на системное casl-определение. Повторять его нельзя: это внутренний эндпоинт UI. Своё casl-определение проверено на aml3 2026-11-21 (`tests/api/casl_load_probe.py`):
   - jobRequest без аргументов берёт `defaultValue` параметров;
   - ошибка даёт `failed`;
@@ -361,7 +361,7 @@
   - `pytest tests/unit` на 3.8 и актуальном Python;
   - api-сценарий (scratch-папка, таблица `ZZ_*`, очистка):
     1. деплой load-джоба → ручной запуск → `completed`; таблица global; `.sashdat` есть или нет по `in_memory_only`;
-    2. ещё 4 деплоя той же сборки — в отчёте только «без изменений», `version`/`modifiedTimeStamp` определения не меняются;
+    2. ещё 4 деплоя той же сборки — в отчёте только «без изменений», `modifiedTimeStamp` определения, id jobRequest и расписания не меняются (`version` в ответе — версия формата, всегда 2);
     3. чужое определение с тем же именем → ошибка;
     4. UI-джоб Data Explorer на ту же таблицу → ошибка; с `--takeover <id>` удаляется вместе с расписанием;
     5. запуск по расписанию;
@@ -467,6 +467,10 @@
   - Проверки на объединённом состоянии: `python3 -m pytest tests/unit -q -p no:cacheprovider` → 511 passed (3.14); `PYTHONPATH=src /tmp/venv38/bin/python -m pytest tests/unit -q -p no:cacheprovider` → 509 passed, 2 skipped (3.8.20).
   - Api-сценарий владельца: `deploy` (1-й прогон → PUT `expiresAfter` у 5 jobRequest `deploy_job`, 2-й → 0 изменений) — меняет реальные AML-объекты стенда, поэтому не запускался агентом. `cleanup-history --dry-run` на стенде прогнан.
   - Остатки прежних проб на стенде удалены (запуск 825a8934, две пустые scratch-папки).
+
+- 2026-11-21: фаза 4 реализована сабагентами C1 (генератор `load_jobs.py`, шаблон `templates/load_table.casl`, схема/загрузчик, `docs/load-jobs.md`) и C2 (`preflight.py`, `--adopt`, `--takeover-id`, интеграция в deploy, проверка до переключения `current` в release/switch, README/architecture).
+  - Независимое ревью diff: 4 замечания (0 высоких) — приняты все. Api-сценарий агента (`tests/api/phase4_scenario.py`, aml3, scratch): 8/8 шагов пройдены, 4 мелкие находки — приняты (селекторы casManager на другой CAS-сервер, формулировка «маска файлов», предупреждение для неизвестного `--takeover-id`, текст отчёта) + повтор удаления папки в `tests/api/conftest.py`. Исправлено с тестами.
+  - Проверки на объединённом состоянии: 652 passed (3.14), 650 passed + 2 skipped (3.8.20). Повторный прогон `phase4_scenario.py all` после правок (оркестратор): rc=0 — dry-run 0 изменений; деплой → casl-определение, jobRequest с `expiresAfter`, расписание; запуск `completed`, таблица global, `.sashdat` есть/нет по `in_memory_only`; 4 повторных деплоя → 0 изменяющих запросов; чужое определение → ошибка, `--adopt` → PUT на месте; имитация Data Explorer → ошибка, `--takeover-id` → удалены jobRequest и расписание, резервная копия в отчёте и audit-логе, повтор → `already_done` с предупреждением; несуществующий caslib → ошибка до изменений. Стенд очищен; чужие объекты целы (UI-джоб 6889a604, 5 jobRequest `deploy_job`, 7 расписаний).
 
 ## Итоговая приёмка
 - [ ] Все одобренные фазы и критерии выполнены

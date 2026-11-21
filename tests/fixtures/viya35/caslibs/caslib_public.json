@@ -1,0 +1,70 @@
+{
+  "version": 3,
+  "name": "Public",
+  "metadataId": "26ea7916-86af-4547-9180-9876512345cc",
+  "type": "PATH",
+  "description": "Shared and writeable caslib, accessible to all users.",
+  "scope": "global",
+  "path": "/opt/sas/aml3/config/data/cas/default/public/",
+  "hidden": false,
+  "attributes": {
+    "active": false,
+    "personal": false,
+    "subDirs": false
+  },
+  "links": [
+    {
+      "method": "GET",
+      "rel": "up",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.caslib"
+    },
+    {
+      "method": "GET",
+      "rel": "self",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/Public",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/Public",
+      "type": "application/vnd.sas.cas.caslib"
+    },
+    {
+      "method": "PATCH",
+      "rel": "patch",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/Public",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/Public",
+      "type": "application/vnd.sas.cas.caslib",
+      "responseType": "application/vnd.sas.cas.caslib"
+    },
+    {
+      "method": "DELETE",
+      "rel": "delete",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/Public",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/Public"
+    },
+    {
+      "method": "GET",
+      "rel": "tables",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/Public/tables",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/Public/tables",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.table"
+    },
+    {
+      "method": "GET",
+      "rel": "sources",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/Public/sources",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/Public/sources",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.source.table"
+    },
+    {
+      "method": "GET",
+      "rel": "dataSource",
+      "href": "/dataSources/providers/cas/sources/cas-aml3-default~fs~Public",
+      "uri": "/dataSources/providers/cas/sources/cas-aml3-default~fs~Public",
+      "type": "application/vnd.sas.data.source"
+    }
+  ],
+  "transient": false
+}

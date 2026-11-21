@@ -15,6 +15,12 @@ expires_after джоба (срок хранения запусков) прове
 Если схема — legacy jobs/config.schema.yaml v2 и не знает новых ключей (NEW_JOB_KEYS), выдаётся
 понятная ошибка с подсказкой перейти на version 3.
 
+load-джобы (секция load: вместо code:, фаза 4, см. amldeploy.viya.load_jobs): Compute-дефолты
+(type, parameters) не подставляются — определение генерируется при деплое; description по
+умолчанию "". Имена caslib/таблиц перепроверяются fullmatch (pattern схемы пропускает '\n').
+Приёмник (target caslib.table, без учёта регистра) уникален по всем модулям — иначе ошибка
+валидации (и при build, и при deploy).
+
 timezone расписания без явного timezone: default_timezone проекта (deploy.yaml) -> для version 2
 legacy-дефолт (legacy.DEFAULT_TIMEZONE_V2) -> для version 3 ошибка валидации (до запросов в Viya).
 
@@ -28,13 +34,14 @@ import yaml
 from amldeploy import legacy
 from amldeploy import project_config
 from amldeploy.version import FORMAT_VERSION, SUPPORTED_FORMAT_VERSIONS
+from amldeploy.viya import load_jobs
 
 DEFAULT_JOB_TYPE = "Compute"
 DEFAULT_PARAMETER_VERSION = 1
 
 # ключи джоба, появившиеся после формата v2 (фаза 1.5+). Legacy-схема AML v2
 # (jobs/config.schema.yaml, additionalProperties: false) их не знает — для неё отдельная ошибка.
-NEW_JOB_KEYS = ("expires_after",)
+NEW_JOB_KEYS = ("expires_after", "load")
 
 def _load_yaml_text(text):
     return yaml.safe_load(text)
@@ -43,6 +50,11 @@ def _load_yaml_text(text):
 def _apply_defaults(config):
     for module in config.get("modules") or []:
         for job in module.get("jobs") or []:
+            if load_jobs.is_load_job(job):
+                # load-джоб: определение (type casl, parameters) генерируется при деплое
+                # (load_jobs.render_definition), Compute-дефолты сюда не подставляются
+                job.setdefault("description", "")
+                continue
             job.setdefault("type", DEFAULT_JOB_TYPE)
             # description по умолчанию — пустая строка (а не отсутствие поля): update() в
             # job_definitions.py делает ТОЛЬКО поверхностный merge (dict(existing); .update(job)),
@@ -94,6 +106,7 @@ def _apply_timezones(config, default_timezone):
 def _validate_business_rules(config):
     errors = []
     known = project_config.known_timezones()  # None — проверка недоступна (нет zoneinfo/tzdata)
+    targets = {}  # (CASLIB, TABLE) -> ["module/job", ...] — приёмники load-джобов по всем модулям
     for m_idx, module in enumerate(config.get("modules") or []):
         module_label = module.get("folder_name", f"#{m_idx}")
         names_seen = set()
@@ -103,6 +116,14 @@ def _validate_business_rules(config):
                 if name in names_seen:
                     errors.append(f"module '{module_label}': дублирующееся имя job'а в конфиге: '{name}'")
                 names_seen.add(name)
+
+            if load_jobs.is_load_job(job):
+                bad_names = load_jobs.invalid_names(job)
+                if bad_names:
+                    errors.append(f"module '{module_label}', job '{name}': load: недопустимые имена "
+                                  f"{', '.join(bad_names)} — ожидается {load_jobs.CAS_NAME_RE.pattern}")
+                    continue
+                targets.setdefault(load_jobs.target_key(job), []).append(f"{module_label}/{name}")
 
             if "expires_after" in job and project_config.parse_duration(job["expires_after"]) is None:
                 errors.append(f"module '{module_label}', job '{name}': expires_after={job['expires_after']!r} — "
@@ -115,6 +136,11 @@ def _validate_business_rules(config):
             if tz_name and known is not None and tz_name not in known:
                 errors.append(f"module '{module_label}', job '{name}': неизвестная timezone '{tz_name}'")
 
+    for (caslib, table), owners in targets.items():
+        if len(owners) > 1:
+            errors.append(f"несколько load-джобов пишут в одну таблицу {caslib}.{table} (без учёта регистра): "
+                          f"{', '.join(owners)}")
+
     if errors:
         raise RuntimeError("Ошибки валидации конфига:\n  - " + "\n  - ".join(errors))
 
@@ -125,6 +151,14 @@ def _unknown_new_keys(error):
         return []
     known = (error.schema or {}).get("properties") or {}
     return [k for k in NEW_JOB_KEYS if k in error.instance and k not in known]
+
+
+def _message(error):
+    """oneOf с description (джоб: code | load) — понятный текст вместо «not valid under any of the given schemas»."""
+    description = (error.schema or {}).get("description") if isinstance(error.schema, dict) else None
+    if error.validator == "oneOf" and description:
+        return description
+    return error.message
 
 
 def _validate_against_schema(config, schema):
@@ -141,7 +175,7 @@ def _validate_against_schema(config, schema):
             f"из пакета инструмента, — либо удалите/обновите {legacy.JOBS_SCHEMA} или jobs_schema из deploy.yaml."
         )
     if schema_errors:
-        formatted = [f"{'/'.join(str(p) for p in e.path) or '<root>'}: {e.message}" for e in schema_errors]
+        formatted = [f"{'/'.join(str(p) for p in e.path) or '<root>'}: {_message(e)}" for e in schema_errors]
         raise RuntimeError("Ошибки валидации конфига (schema):\n  - " + "\n  - ".join(formatted))
 
 

@@ -400,7 +400,7 @@ def test_build_legacy_repo_default_dist_and_v2_config(tmp_path):
 
 def test_build_uses_legacy_schema_from_ref(tmp_path):
     # схема в ref строже пакетной (требует description) -> build обязан валидировать именно по ней
-    strict = _PKG_SCHEMA_TEXT.replace("required: [name, code]", "required: [name, code, description]")
+    strict = _PKG_SCHEMA_TEXT.replace("required: [name]\n", "required: [name, description]\n")
     assert strict != _PKG_SCHEMA_TEXT
     repo = str(tmp_path / "aml")
     _init_repo(repo, {"env/a.sas": "x\n", "jobs/config.yaml": CONFIG_V2,
@@ -410,7 +410,7 @@ def test_build_uses_legacy_schema_from_ref(tmp_path):
 
 
 def test_build_uses_jobs_schema_from_project(tmp_path):
-    strict = _PKG_SCHEMA_TEXT.replace("required: [name, code]", "required: [name, code, description]")
+    strict = _PKG_SCHEMA_TEXT.replace("required: [name]\n", "required: [name, description]\n")
     repo = str(tmp_path / "r")
     _new_layout_repo(repo, deploy_yaml="content_dirs: [sas, jobs]\njobs_schema: jobs/s.yaml\n"
                                        "default_timezone: UTC\n",

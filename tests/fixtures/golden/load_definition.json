@@ -1,0 +1,19 @@
+{
+  "name": "load_fsc_party_dim",
+  "description": "CORE -> Public",
+  "type": "casl",
+  "code": "<текст tests/fixtures/golden/load_table.casl, подставляется тестом>",
+  "parameters": [
+    {"version": 1, "name": "serverId", "type": "CHARACTER", "defaultValue": "cas-test-default", "label": "serverId", "required": false},
+    {"version": 1, "name": "%VAR-sourceCasLib", "type": "CHARACTER", "defaultValue": "ORA_CORE", "label": "%VAR-sourceCasLib", "required": false},
+    {"version": 1, "name": "%VAR-sourceTable", "type": "CHARACTER", "defaultValue": "FSC_PARTY_DIM", "label": "%VAR-sourceTable", "required": false},
+    {"version": 1, "name": "%VAR-destinationCasLib", "type": "CHARACTER", "defaultValue": "Public", "label": "%VAR-destinationCasLib", "required": false},
+    {"version": 1, "name": "%VAR-destinationTable", "type": "CHARACTER", "defaultValue": "FSC_PARTY_DIM", "label": "%VAR-destinationTable", "required": false},
+    {"version": 1, "name": "%VAR-persist", "type": "NUMERIC", "defaultValue": "1", "label": "%VAR-persist", "required": false}
+  ],
+  "properties": [
+    {"name": "managedBy", "value": "viya_deploy_test"},
+    {"name": "jobKey", "value": "LOAD/load_fsc_party_dim"},
+    {"name": "loadTemplateVersion", "value": "1"}
+  ]
+}

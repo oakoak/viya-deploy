@@ -24,6 +24,11 @@ class Report:
         self.orphan_requests_expires = []
         self.deleted = []              # что реально удалили в этом прогоне (allow_delete)
         self.would_delete = []         # что было бы удалено (dry-run + allow_delete/allow_delete_orphans)
+        # preflight load-джобов (viya/preflight.py): server_id, warnings, errors, foreign_loaders, takeovers
+        self.preflight = None
+        # перевод под управление (--takeover-id): [{id, name, kind, job_key, status, error?, note?, backup?}]
+        # status: deleted | would_delete | already_done | skipped (наш джоб не задеплоен) | failed
+        self.takeovers = []
 
     def _module(self, folder_name):
         for m in self.modules:
@@ -78,6 +83,25 @@ class Report:
     def add_would_delete(self, kind, item):
         self.would_delete.append({"kind": kind, "id": item.get("id"), "name": item.get("name")})
 
+    def set_preflight(self, data):
+        self.preflight = {k: v for k, v in (data or {}).items() if k != "takeovers"}
+        errors = self.preflight.get("errors") or []
+        self.summary["failed"] += len(errors)
+
+    def add_takeover(self, item, status, error=None, backup=None, note=None):
+        entry = {"id": item.get("id"), "name": item.get("name"), "kind": item.get("kind"),
+                 "job_key": item.get("job_key"), "createdBy": item.get("createdBy"),
+                 "has_schedule": item.get("has_schedule"), "status": status}
+        if error:
+            entry["error"] = error
+        if note:
+            entry["note"] = note
+        if backup is not None:
+            entry["backup"] = backup
+        if status == "failed":
+            self.summary["failed"] += 1
+        self.takeovers.append(entry)
+
     def to_dict(self):
         return {
             "dry_run": self.dry_run,
@@ -90,12 +114,15 @@ class Report:
             "orphan_requests_expires": self.orphan_requests_expires,
             "deleted": self.deleted,
             "would_delete": self.would_delete,
+            "preflight": self.preflight,
+            "takeovers": self.takeovers,
         }
 
     def to_text(self):
         lines = []
         if self.dry_run:
             lines.append("\n=== DRY-RUN: изменения в Viya НЕ применялись, ниже — что будет сделано ===")
+        lines.extend(self._preflight_lines())
         for module in self.modules:
             lines.append(f"\n--- Модуль '{module['folder_name']}' ---")
             folder = self.folders.get(module["folder_name"])
@@ -148,11 +175,53 @@ class Report:
             for d in self.would_delete:
                 lines.append(f"  {d['kind']}: {d['name']} (id={d['id']})")
 
+        lines.extend(self._takeover_lines())
+
         lines.append("\n=== Summary ===")
         for k, v in self.summary.items():
             lines.append(f"{k}: {v}")
 
         return "\n".join(lines)
+
+    def _preflight_lines(self):
+        pre = self.preflight
+        if not pre or not (pre.get("load_jobs") or pre.get("errors") or pre.get("warnings") or pre.get("notes")):
+            return []
+        lines = ["\n--- Preflight load-джобов ---"]
+        if pre.get("server_id"):
+            source = {"env": "VIYA_CAS_SERVER из env-файла", "single": "единственный сервер"}.get(
+                pre.get("server_source"), pre.get("server_source"))
+            lines.append(f"  CAS-сервер (serverId): {pre['server_id']} ({source})")
+        for w in pre.get("warnings") or []:
+            lines.append(f"  ПРЕДУПРЕЖДЕНИЕ: {w}")
+        for n in pre.get("notes") or []:
+            lines.append(f"  {n}")
+        errors = pre.get("errors") or []
+        for e in errors:
+            lines.append(f"  ОШИБКА: {e}")
+        if errors:
+            lines.append("  PREFLIGHT НЕ ПРОЙДЕН: в Viya ничего не изменено")
+        return lines
+
+    def _takeover_lines(self):
+        if not self.takeovers:
+            return []
+        titles = {"deleted": "удалён (резервная копия JSON — в json-отчёте и audit-логе)",
+                  "would_delete": "будет удалён (dry-run)", "already_done": "уже выполнено (объекта нет)",
+                  "skipped": "НЕ удалён", "failed": "ОШИБКА удаления"}
+        lines = ["\n--- Перевод под управление (--takeover-id) ---"]
+        for t in self.takeovers:
+            sched = " вместе с расписанием" if t.get("has_schedule") and t["status"] in ("deleted", "would_delete") else ""
+            what = f"чужой jobRequest '{t['name']}' (id={t['id']}, {t.get('kind')}, createdBy={t.get('createdBy')})" \
+                if t.get("name") else f"jobRequest id={t['id']}"
+            target = f" -> {t['job_key']}" if t.get("job_key") else ""
+            line = f"  {what}{target}: {titles.get(t['status'], t['status'])}{sched}"
+            if t.get("note"):
+                line += f" — {t['note']}"
+            if t.get("error"):
+                line += f": {t['error']}"
+            lines.append(line)
+        return lines
 
     def write(self, path_prefix):
         os.makedirs(os.path.dirname(os.path.abspath(path_prefix)), exist_ok=True)

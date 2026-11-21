@@ -24,7 +24,7 @@ aml-deploy = "amldeploy.cli:main"   # имя v2, оставлено для со�
 where = ["src"]
 
 [tool.setuptools.package-data]
-amldeploy = ["schemas/*.yaml"]
+amldeploy = ["schemas/*.yaml", "templates/*.casl"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

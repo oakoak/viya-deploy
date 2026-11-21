@@ -18,14 +18,24 @@ OAuth-токена; всё, что было бы изменено/удалено
 Отчёт dry-run пишется в <report_prefix>.dry-run.{json,txt}, чтобы не затирать отчёт последнего
 реального деплоя (<report_prefix>.{json,txt}).
 
+Load-джобы (секция load:, фаза 4): до первого изменяющего запроса (и в dry-run) — preflight
+(viya/preflight.py: serverId, caslib, определение без нашей метки / --adopt, чужие загрузчики той же
+таблицы / --takeover-id). Ошибка preflight -> отчёт с ошибками, в Viya ни одного POST/PUT/DELETE.
+Payload определения — load_jobs.render_definition(job, server_id, managed_by, job_key), сравнение —
+load_jobs.content_matches (CONTENT_KEYS + наши ключи properties; чужие свойства при PUT сохраняются).
+jobRequest, расписание, expiresAfter — тот же конвейер, что у Compute. После деплоя — удаление
+перехваченных (--takeover-id) объектов с резервной копией в отчёт и audit-лог, только если наш джоб
+задеплоен без ошибки. preflight_only=True — только загрузка конфига и preflight (release/switch до
+переключения current); без load-джобов и флагов в Viya не обращается.
+
 Клиент Viya создаётся здесь (ленивая инициализация): реквизиты читаются из settings.env_file_path (viya-deploy.env или legacy-файл v2).
 Возвращает Report; решение о коде возврата принимает вызывающий (cli).
 """
 import requests
 
-from amldeploy import project_config
+from amldeploy import audit_log, project_config
 from amldeploy.env_file import load_env
-from amldeploy.viya import cleanup, job_definitions, job_requests, orphans, scheduler
+from amldeploy.viya import cleanup, folders, job_definitions, job_requests, load_jobs, orphans, preflight, scheduler
 from amldeploy.viya.client import ViyaClient
 from amldeploy.viya.config.loader import load_and_validate
 from amldeploy.viya.folders import resolve_folder_path
@@ -38,6 +48,47 @@ _DEPLOY_ONLY_KEYS = ("expires_after",)
 
 def _definition_payload(job):
     return {k: v for k, v in job.items() if k not in _DEPLOY_ONLY_KEYS}
+
+
+def _merge_properties(existing, payload):
+    """properties для PUT load-определения: чужие ключи существующего объекта сохраняются, наши —
+    из payload (load_jobs.OUR_PROPERTY_KEYS)."""
+    ours = list(payload.get("properties") or [])
+    keep = [p for p in existing.get("properties") or []
+            if isinstance(p, dict) and p.get("name") not in load_jobs.OUR_PROPERTY_KEYS]
+    return keep + ours
+
+
+def _deploy_load_definition(client, folder_uri, payload, dry_run, log):
+    """Как job_definitions.deploy, но сравнение — load_jobs.content_matches, а при PUT сохраняются
+    чужие properties. Чужое определение без метки сюда попадает только с --adopt (иначе preflight)."""
+    name = payload["name"]
+    member = job_definitions.find_job_in_folder(client, folder_uri, name)
+    if member is None:
+        if dry_run:
+            log(f"[dry-run] load-джоб '{name}': будет создан")
+            return {"action": "created", "job_definition_uri": None, "job_definition_id": None}
+        created = job_definitions.create(client, folder_uri, payload)
+        log(f"[job] load-джоб '{name}': создан")
+        return {"action": "created", "job_definition_uri": f"/jobDefinitions/definitions/{created['id']}",
+                "job_definition_id": created["id"]}
+
+    job_uri = folders.member_uri(member)
+    existing_full, etag = client.get_json_with_etag(job_uri)
+    if existing_full is None:
+        raise RuntimeError(f"load-джоб '{name}': определение {job_uri} исчезло между листингом папки и GET")
+    if load_jobs.content_matches(existing_full, payload):
+        log(f"[job] load-джоб '{name}': без изменений, пропуск")
+        return {"action": "skipped", "job_definition_uri": job_uri, "job_definition_id": existing_full["id"]}
+    if dry_run:
+        log(f"[dry-run] load-джоб '{name}': будет обновлён")
+        return {"action": "updated", "job_definition_uri": job_uri, "job_definition_id": existing_full["id"]}
+    if not etag:
+        raise RuntimeError(f"load-джоб '{name}': Viya не вернула ETag, PUT без If-Match не отправляется")
+    job_definitions.update(client, job_uri, existing_full,
+                           dict(payload, properties=_merge_properties(existing_full, payload)), etag)
+    log(f"[job] load-джоб '{name}': обновлён")
+    return {"action": "updated", "job_definition_uri": job_uri, "job_definition_id": existing_full["id"]}
 
 
 def _reconcile_schedule(client, folder_name, job, job_definition_uri, all_scheduler_jobs, dry_run, log,
@@ -87,9 +138,23 @@ def _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_ru
         job_requests.delete_request(client, existing_req["id"])
 
 
+def preflight_build(settings, build_dir, adopt=(), takeover_ids=(), insecure=False, log=print):
+    """Preflight load-джобов сборки build_dir до переключения current (release/switch). Возвращает Report
+    (ошибки — в summary.failed). Без load-джобов и флагов --adopt/--takeover-id — только валидация
+    конфига, в Viya не обращается и run не вызывает."""
+    project = project_config.load_from_dir(build_dir)
+    config = load_and_validate(project.config_path(build_dir), project.schema_path(build_dir),
+                               default_timezone=project.default_timezone)
+    if not adopt and not takeover_ids and not any(preflight.load_jobs_of(config)):
+        log("[preflight] load-джобов в сборке нет — проверка Viya до переключения не нужна")
+        return Report()
+    return run(settings, build_dir=build_dir, adopt=adopt, takeover_ids=takeover_ids, insecure=insecure, log=log,
+               preflight_only=True)
+
+
 def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
         config_path=None, schema_path=None, report_prefix=None, insecure=False, log=print,
-        build_dir=None):
+        build_dir=None, adopt=(), takeover_ids=(), preflight_only=False):
     # проектный конфиг (deploy.yaml) — из каталога сборки: current/ или целевая/распакованная
     # сборка при switch/release --dry-run. Нет файла — legacy-дефолты v2.
     build_dir = build_dir or settings.current_link
@@ -100,19 +165,36 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
     report_prefix = report_prefix or settings.report_prefix
     if dry_run:
         report_prefix = f"{report_prefix}.dry-run"
+    elif preflight_only:
+        report_prefix = f"{report_prefix}.preflight"
 
     config = load_and_validate(config_path, schema_path, default_timezone=project.default_timezone)
     log(f"[config] '{config_path}' загружен и провалидирован"
         + (f" (проект '{project.project}')" if project.project else ""))
+    report = Report(dry_run=dry_run)
 
     env = load_env(settings.env_file_path)
     insecure = insecure or getattr(settings, "insecure", False)
     client = ViyaClient.from_env(env, insecure=insecure, log=log)
     log("[auth] токен получен")
 
+    # preflight — до первого изменяющего запроса (и в dry-run)
+    try:
+        pre = preflight.run(client, env, config, managed_by, adopt=adopt, takeover_ids=takeover_ids, log=log)
+    except preflight.PreflightError as e:
+        report.set_preflight(e.result.to_dict() if e.result else {"errors": e.errors})
+        text_report = report.to_text()
+        log(text_report)
+        report.write(report_prefix)
+        log(f"\n[report] сохранён в {report_prefix}.json / {report_prefix}.txt")
+        return report
+    report.set_preflight(pre.to_dict())
+    if preflight_only:
+        return report
+
     root_folder_path = config["root_folder_path"].rstrip("/")
     modules = config["modules"]
-    report = Report(dry_run=dry_run)
+    job_errors = set()   # job_key джобов, которые не задеплоились
 
     all_job_definition_uris = []
     expected_job_keys = set()
@@ -147,9 +229,14 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                 log(f"[jobRequest] ПРЕДУПРЕЖДЕНИЕ: job '{name}': expires_after={job['expires_after']!r} "
                     f"игнорируется — у джоба нет расписания, поэтому нет и нашего jobRequest")
             request_action = None
+            job_key = job_requests.build_job_key(folder_name, name)
             try:
-                result = job_definitions.deploy(client, folder_uri, _definition_payload(job), dry_run=dry_run,
-                                                log=log)
+                if load_jobs.is_load_job(job):
+                    payload = load_jobs.render_definition(job, pre.server_id, managed_by, job_key)
+                    result = _deploy_load_definition(client, folder_uri, payload, dry_run, log)
+                else:
+                    result = job_definitions.deploy(client, folder_uri, _definition_payload(job),
+                                                    dry_run=dry_run, log=log)
                 all_job_definition_uris.append(result["job_definition_uri"])
 
                 if result["action"] == "updated":
@@ -180,10 +267,11 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
 
                 report.add_job_result(folder_name, name, result["action"], schedule_action,
                                       request_action=request_action)
-            except (requests.HTTPError, RuntimeError) as e:
+            except (requests.HTTPError, RuntimeError, ValueError) as e:
                 message = e.response.text if isinstance(e, requests.HTTPError) else str(e)
                 log(f"[job] '{name}': ОШИБКА — {message}")
                 report.add_job_result(folder_name, name, None, None, error=message)
+                job_errors.add(job_key)
 
         expected_names = [job["name"] for job in jobs]
         unexpected = cleanup.find_unexpected_members(client, folder_uri, expected_names, log=log)
@@ -201,6 +289,15 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     cleanup.delete_member(client, member)
                     report.add_deleted("member", member)
                     log(f"[cleanup] удалён лишний объект '{member['name']}'")
+
+    if pre.takeovers:
+        log("\n--- Перевод под управление (--takeover-id) ---")
+
+        def audit(action, status, details):
+            audit_log.log_action(action, status, details, settings.audit_log_path, log=log)
+
+        preflight.execute_takeovers(client, pre, lambda key: key not in job_errors, report, dry_run=dry_run,
+                                    audit=audit, log=log)
 
     log("\n--- Анализ jobRequest/scheduler по всему окружению ---")
     orphan_report = orphans.analyze(client, expected_job_keys, [u for u in all_job_definition_uris if u],
