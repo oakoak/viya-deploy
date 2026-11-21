@@ -5,6 +5,7 @@
   switch <name>      переключиться на сборку (+ Viya)         [сервер]
   release <archive>  распаковать, переключить, задеплоить     [сервер]
   deploy             только деплой job'ов/расписаний в Viya   [сервер]
+  cleanup-history    удалить старые запуски наших джобов      [сервер]
 
 Пути (env-файл, logs, build, current) выводятся из корня custom_config, который передаёт
 лаунчер (--root / --custom-config-root) или, по умолчанию, текущий каталог; что лежит в сборке, задаёт
@@ -80,7 +81,47 @@ def build_parser():
     pd.add_argument("--allow-delete", action="store_true")
     pd.add_argument("--allow-delete-orphans", action="store_true")
 
+    pc = sub.add_parser("cleanup-history",
+                        help="удалить старые запуски наших джобов (по метке managedBy) вместе с логами")
+    pc.add_argument("--older-than", required=True, type=_iso_duration, metavar="ДЛИТЕЛЬНОСТЬ",
+                    help="ISO 8601: удалять запуски, созданные раньше чем столько назад (P30D, PT72H, P1M)")
+    pc.add_argument("--limit", type=_positive_int, default=None, help="удалить не больше N запусков за прогон")
+    pc.add_argument("--dry-run", action="store_true", help="только посчитать, ничего не удалять")
+    pc.add_argument("--managed-by", type=_label, default=None, metavar="МЕТКА",
+                    help="метка managedBy наших запусков; по умолчанию — managed_by из deploy.yaml активной сборки")
+    # общие флаги можно поставить и после команды; SUPPRESS — чтобы не затирать значение, данное до неё
+    pc.add_argument("--env-file", default=argparse.SUPPRESS, help="путь к env-файлу (как общий флаг)")
+    pc.add_argument("--insecure", action="store_true", default=argparse.SUPPRESS,
+                    help="НЕ проверять TLS-сертификат Viya (как общий флаг)")
+
     return p
+
+
+def _iso_duration(text):
+    from amldeploy.viya import history
+    try:
+        history.validate_older_than(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    return text
+
+
+def _label(text):
+    from amldeploy.viya import history
+    try:
+        return history._check_label(text)
+    except history.CleanupError as e:
+        raise argparse.ArgumentTypeError(str(e))
+
+
+def _positive_int(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' — не целое число")
+    if value < 1:
+        raise argparse.ArgumentTypeError("должно быть больше нуля")
+    return value
 
 
 def _run_viya(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
@@ -141,6 +182,16 @@ def main(argv=None):
             settings, dry_run=args.dry_run,
             allow_delete=args.allow_delete, allow_delete_orphans=args.allow_delete_orphans,
         )
+
+    if args.command == "cleanup-history":
+        from amldeploy.viya import history
+        try:
+            result = history.run(settings, args.older_than, limit=args.limit, dry_run=args.dry_run,
+                                 managed_by=args.managed_by)
+        except history.CleanupError as e:
+            print(f"{_prog_name()} cleanup-history: {e}", file=sys.stderr)
+            return 1
+        return 1 if result.failed else 0
 
     return 2
 

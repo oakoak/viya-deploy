@@ -1,0 +1,293 @@
+{
+  "accept": "application/vnd.sas.job.execution.job",
+  "count": 3,
+  "items": [
+    {
+      "createdBy": "admin_aml3",
+      "creationTimeStamp": "2026-11-21T08:39:37.291Z",
+      "elapsedTime": 1765,
+      "endTimeStamp": "2026-11-21T08:39:39.056Z",
+      "heartbeatInterval": 0,
+      "heartbeatTimeStamp": "2026-11-21T08:39:37.643Z",
+      "id": "825a8934-228c-4001-b4a5-41fef571a7d1",
+      "jobRequest": {
+        "arguments": {
+          "%VAR-destinationCasLib": "Public",
+          "%VAR-destinationTable": "ZZ_DEPLOY_CASL_5FC1D36D",
+          "%VAR-persist": "1",
+          "%VAR-sourceCasLib": "ORA_CORE",
+          "%VAR-sourceTable": "FSC_TRANSACTION_STATUS_DIM",
+          "%VAR-where": "1=1",
+          "serverId": "cas-aml3-default"
+        },
+        "createdBy": "admin_aml3",
+        "createdByApplication": "jobExecution",
+        "creationTimeStamp": "2026-11-21T08:39:36.866Z",
+        "id": "e2c110d7-ec1d-4076-8e31-295cc0c29f79",
+        "jobDefinition": {
+          "code": "session server;\n\n/* Загрузка через session-таблицу <dest>__STG: глобальная таблица не трогается до успешного load+save */\nstg = destinationTable || \"__STG\";\nprint \"load \" || sourceCasLib || \".\" || sourceTable || \" -> \" || destinationCasLib || \".\" || destinationTable;\n\nloadTable status=rc / caslib=sourceCasLib path=sourceTable where=where\n          casOut={caslib=destinationCasLib name=stg replace=true};\ncheckStatus(rc, \"Error loading staging table\", 2);\n\nif persist == true then do;\n   save status=rc / caslib=destinationCasLib name=destinationTable || \".sashdat\"\n        table={caslib=destinationCasLib name=stg} replace=true;\n   checkStatus(rc, \"Error saving table\", 3);\nend;\n\ndropTableIfExists(destinationCasLib, destinationTable);\ndropTableIfExists(destinationCasLib, destinationTable);\npromote status=rc / caslib=destinationCasLib name=stg targetLib=destinationCasLib target=destinationTable drop=true;\ncheckStatus(rc, \"Error promoting table\", 4);\nprint \"done\";\n\nfunction checkStatus(rc, logMessage, errorCode);\n   if rc.statusCode != 0 then do;\n      print logMessage;\n      print \"UserErrorCode: \" || errorCode;\n      exit 1;\n   end;\nend func;\n\nfunction dropTableIfExists(casLib, casTable);\n   tableExists result=r / caslib=casLib name=casTable;\n   if r.exists != 0 then do;\n      print \"Dropping table: \" || casLib || \".\" || casTable;\n      dropTable status=rc / caslib=casLib name=casTable quiet=true;\n      checkStatus(rc, \"Error dropping table\", 5);\n   end;\nend func;\n",
+          "createdBy": "admin_aml3",
+          "creationTimeStamp": "2026-11-21T08:39:36.308Z",
+          "description": "casl load probe (amldeploy tests)",
+          "id": "00383870-28ee-4757-b291-9d977a0d2304",
+          "links": [
+            {
+              "href": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304",
+              "method": "GET",
+              "rel": "self",
+              "type": "application/vnd.sas.job.definition",
+              "uri": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304"
+            },
+            {
+              "href": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304",
+              "method": "GET",
+              "rel": "alternate",
+              "type": "application/vnd.sas.summary",
+              "uri": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304"
+            },
+            {
+              "href": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304",
+              "method": "PUT",
+              "rel": "update",
+              "responseType": "application/vnd.sas.job.definition",
+              "type": "application/vnd.sas.job.definition",
+              "uri": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304"
+            },
+            {
+              "href": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304",
+              "method": "DELETE",
+              "rel": "delete",
+              "uri": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304"
+            }
+          ],
+          "modifiedBy": "admin_aml3",
+          "modifiedTimeStamp": "2026-11-21T08:39:36.309Z",
+          "name": "load_probe_5fc1d36d",
+          "parameters": [
+            {
+              "defaultValue": "cas-aml3-default",
+              "label": "serverId",
+              "name": "serverId",
+              "required": false,
+              "type": "CHARACTER",
+              "version": 1
+            },
+            {
+              "defaultValue": "ORA_CORE",
+              "label": "%VAR-sourceCasLib",
+              "name": "%VAR-sourceCasLib",
+              "required": false,
+              "type": "CHARACTER",
+              "version": 1
+            },
+            {
+              "defaultValue": "FSC_TRANSACTION_STATUS_DIM",
+              "label": "%VAR-sourceTable",
+              "name": "%VAR-sourceTable",
+              "required": false,
+              "type": "CHARACTER",
+              "version": 1
+            },
+            {
+              "defaultValue": "Public",
+              "label": "%VAR-destinationCasLib",
+              "name": "%VAR-destinationCasLib",
+              "required": false,
+              "type": "CHARACTER",
+              "version": 1
+            },
+            {
+              "defaultValue": "ZZ_DEPLOY_CASL_5FC1D36D",
+              "label": "%VAR-destinationTable",
+              "name": "%VAR-destinationTable",
+              "required": false,
+              "type": "CHARACTER",
+              "version": 1
+            },
+            {
+              "defaultValue": "1=1",
+              "label": "%VAR-where",
+              "name": "%VAR-where",
+              "required": false,
+              "type": "CHARACTER",
+              "version": 1
+            },
+            {
+              "defaultValue": "1",
+              "label": "%VAR-persist",
+              "name": "%VAR-persist",
+              "required": false,
+              "type": "NUMERIC",
+              "version": 1
+            }
+          ],
+          "properties": [],
+          "type": "casl",
+          "version": 2
+        },
+        "jobDefinitionUri": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304",
+        "links": [
+          {
+            "href": "/jobExecution/jobRequests/e2c110d7-ec1d-4076-8e31-295cc0c29f79",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.job.execution.job.request",
+            "uri": "/jobExecution/jobRequests/e2c110d7-ec1d-4076-8e31-295cc0c29f79"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2026-11-21T08:39:36.866Z",
+        "name": "load_probe_5fc1d36d",
+        "properties": [
+          {
+            "name": "managedBy",
+            "value": "amldeploy_probe"
+          },
+          {
+            "name": "jobKey",
+            "value": "PROBE_5fc1d36d/load"
+          }
+        ],
+        "version": 3
+      },
+      "links": [
+        {
+          "href": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1",
+          "method": "GET",
+          "rel": "self",
+          "type": "application/vnd.sas.job.execution.job",
+          "uri": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1"
+        },
+        {
+          "href": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1/state",
+          "method": "GET",
+          "rel": "state",
+          "type": "text/plain",
+          "uri": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1/state"
+        },
+        {
+          "href": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1",
+          "method": "PUT",
+          "rel": "update",
+          "responseType": "application/vnd.sas.job.execution.job",
+          "type": "application/vnd.sas.job.execution.job",
+          "uri": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1"
+        },
+        {
+          "href": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1",
+          "method": "DELETE",
+          "rel": "delete",
+          "uri": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1"
+        },
+        {
+          "href": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1/state",
+          "method": "PUT",
+          "rel": "updateState",
+          "type": "text/plain",
+          "uri": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1/state"
+        },
+        {
+          "href": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1/heartbeatTimeStamp",
+          "method": "POST",
+          "rel": "updateHeartbeatTimeStamp",
+          "type": "text/plain",
+          "uri": "/jobExecution/jobs/825a8934-228c-4001-b4a5-41fef571a7d1/heartbeatTimeStamp"
+        },
+        {
+          "href": "/jobExecution/jobRequests/e2c110d7-ec1d-4076-8e31-295cc0c29f79",
+          "method": "GET",
+          "rel": "jobRequest",
+          "type": "application/vnd.sas.job.execution.job.request",
+          "uri": "/jobExecution/jobRequests/e2c110d7-ec1d-4076-8e31-295cc0c29f79"
+        },
+        {
+          "href": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304",
+          "method": "GET",
+          "rel": "jobDefinition",
+          "type": "application/vnd.sas.job.definition",
+          "uri": "/jobDefinitions/definitions/00383870-28ee-4757-b291-9d977a0d2304"
+        },
+        {
+          "href": "/files/files/4ee501ac-70a5-4676-a420-e6bf05f3eecf",
+          "method": "GET",
+          "rel": "log",
+          "uri": "/files/files/4ee501ac-70a5-4676-a420-e6bf05f3eecf"
+        }
+      ],
+      "logLocation": "/files/files/4ee501ac-70a5-4676-a420-e6bf05f3eecf",
+      "modifiedBy": "admin_aml3",
+      "modifiedTimeStamp": "2026-11-21T08:39:39.056Z",
+      "results": {
+        "debugInfo_1": "",
+        "executedCode": "sourceCasLib=\"ORA_CORE\";\nsourceTable=\"FSC_TRANSACTION_STATUS_DIM\";\ndestinationCasLib=\"Public\";\ndestinationTable=\"ZZ_DEPLOY_CASL_5FC1D36D\";\nwhere=\"1=1\";\npersist=1;\nsession server;\n\n/* Загрузка через session-таблицу <dest>__STG: глобальная таблица не трогается до успешного load+save */\nstg = destinationTable || \"__STG\";\nprint \"load \" || sourceCasLib || \".\" || sourceTable || \" -> \" || destinationCasLib || \".\" || destinationTable;\n\nloadTable status=rc / caslib=sourceCasLib path=sourceTable where=where\n          casOut={caslib=destinationCasLib name=stg replace=true};\ncheckStatus(rc, \"Error loading staging table\", 2);\n\nif persist == true then do;\n   save status=rc / caslib=destinationCasLib name=destinationTable || \".sashdat\"\n        table={caslib=destinationCasLib name=stg} replace=true;\n   checkStatus(rc, \"Error saving table\", 3);\nend;\n\ndropTableIfExists(destinationCasLib, destinationTable);\ndropTableIfExists(destinationCasLib, destinationTable);\npromote status=rc / caslib=destinationCasLib name=stg targetLib=destinationCasLib target=destinationTable drop=true;\ncheckStatus(rc, \"Error promoting table\", 4);\nprint \"done\";\n\nfunction checkStatus(rc, logMessage, errorCode);\n   if rc.statusCode != 0 then do;\n      print logMessage;\n      print \"UserErrorCode: \" || errorCode;\n      exit 1;\n   end;\nend func;\n\nfunction dropTableIfExists(casLib, casTable);\n   tableExists result=r / caslib=casLib name=casTable;\n   if r.exists != 0 then do;\n      print \"Dropping table: \" || casLib || \".\" || casTable;\n      dropTable status=rc / caslib=casLib name=casTable quiet=true;\n      checkStatus(rc, \"Error dropping table\", 5);\n   end;\nend func;\n",
+        "reason_1": "0",
+        "severity_1": "0",
+        "statusCode_1": "0",
+        "status_1": ""
+      },
+      "state": "completed",
+      "submittedByApplication": "jobExecution",
+      "version": 4
+    }
+  ],
+  "limit": 1,
+  "links": [
+    {
+      "href": "/jobExecution/jobs",
+      "itemType": "application/vnd.sas.job.execution.job",
+      "method": "GET",
+      "rel": "collection",
+      "type": "application/vnd.sas.collection",
+      "uri": "/jobExecution/jobs"
+    },
+    {
+      "href": "/jobExecution/jobs?filter=and(eq(jobRequest.properties.managedBy,'amldeploy_probe'),lt(creationTimeStamp,'2026-11-21T09:40:14.759Z'),not(in(state,'pending','running')))&sortBy=creationTimeStamp:ascending&start=0&limit=1",
+      "itemType": "application/vnd.sas.job.execution.job",
+      "method": "GET",
+      "rel": "self",
+      "type": "application/vnd.sas.collection",
+      "uri": "/jobExecution/jobs?filter=and(eq(jobRequest.properties.managedBy,'amldeploy_probe'),lt(creationTimeStamp,'2026-11-21T09:40:14.759Z'),not(in(state,'pending','running')))&sortBy=creationTimeStamp:ascending&start=0&limit=1"
+    },
+    {
+      "href": "/jobExecution/jobs?filter=and(eq(jobRequest.properties.managedBy,'amldeploy_probe'),lt(creationTimeStamp,'2026-11-21T09:40:14.759Z'),not(in(state,'pending','running')))&sortBy=creationTimeStamp:ascending&start=1&limit=1",
+      "method": "GET",
+      "rel": "next",
+      "type": "application/vnd.sas.collection",
+      "uri": "/jobExecution/jobs?filter=and(eq(jobRequest.properties.managedBy,'amldeploy_probe'),lt(creationTimeStamp,'2026-11-21T09:40:14.759Z'),not(in(state,'pending','running')))&sortBy=creationTimeStamp:ascending&start=1&limit=1"
+    },
+    {
+      "href": "/jobExecution/",
+      "method": "GET",
+      "rel": "up",
+      "type": "application/vnd.sas.job.execution.job",
+      "uri": "/jobExecution/"
+    },
+    {
+      "href": "/jobExecution/jobs",
+      "method": "POST",
+      "rel": "submitJob",
+      "responseType": "application/vnd.sas.job.execution.job",
+      "type": "application/vnd.sas.job.execution.job.request",
+      "uri": "/jobExecution/jobs"
+    },
+    {
+      "href": "/jobExecution/jobRequests/@selection/jobs",
+      "method": "POST",
+      "rel": "submitJobs",
+      "responseType": "application/vnd.sas.collection",
+      "type": "application/vnd.sas.selection",
+      "uri": "/jobExecution/jobRequests/@selection/jobs"
+    },
+    {
+      "href": "/jobExecution/jobs/@selection/state",
+      "method": "PUT",
+      "rel": "updateStates",
+      "responseType": "application/vnd.sas.collection",
+      "type": "application/vnd.sas.selection",
+      "uri": "/jobExecution/jobs/@selection/state"
+    }
+  ],
+  "name": "jobs",
+  "start": 0,
+  "version": 2
+}

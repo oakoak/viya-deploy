@@ -6,3 +6,4 @@ jobs_config: jobs/config.yaml
 dist_dir: dist
 managed_by: deploy_job
 default_timezone: Europe/Moscow
+job_expires_after: P7D         # срок хранения запусков и логов (jobRequest.expiresAfter); дефолт P7D

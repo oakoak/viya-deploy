@@ -91,7 +91,11 @@ def _aml_state_in_sync():
     fake.add_folder("mod1", "mod1", "jobs")
     fake.add_def("da", JOB_A, "mod1")
     fake.add_def("db", JOB_B, "mod1")
-    fake.reqs.append(_managed("ra", "job_a", "/jobDefinitions/definitions/da", "mod1/job_a"))
+    req = _managed("ra", "job_a", "/jobDefinitions/definitions/da", "mod1/job_a")
+    # срок хранения запусков уже проставлен первым деплоем фазы 1.5 (legacy-дефолт P7D);
+    # первый деплой на стенде без срока — test_job_expires.py
+    req["expiresAfter"] = legacy.JOB_EXPIRES_AFTER
+    fake.reqs.append(req)
     fake.scheds.append(_sched("sa", "job_a", "ra", DAILY_0300_MSK))
     return fake
 

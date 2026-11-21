@@ -57,12 +57,12 @@ def _check_content_dirs(repo_root, git_ref, project):
         )
 
 
-def _schema_text(repo_root, git_ref, project):
+def _schema_text(repo_root, git_ref, project, config_version=None):
     """Схема jobs-конфига — та же, что потом выберет сервер (ProjectConfig.schema_path):
-    jobs_schema из ref -> legacy jobs/config.schema.yaml, если он есть в ref и упаковывается ->
-    схема из пакета. Возвращает (текст, откуда)."""
+    jobs_schema из ref -> legacy jobs/config.schema.yaml, если он есть в ref, упаковывается и
+    конфиг не version 3+ -> схема из пакета. Возвращает (текст, откуда)."""
     rel = project.jobs_schema
-    if rel is None and project.legacy_schema_applies() and \
+    if rel is None and project.legacy_schema_applies(config_version) and \
             project_config.git_path_type(repo_root, git_ref, legacy.JOBS_SCHEMA) == "blob":
         rel = legacy.JOBS_SCHEMA
     if rel is None:
@@ -81,7 +81,8 @@ def _validate_config(repo_root, git_ref, project, log):
     if project_config.git_path_type(repo_root, git_ref, project.jobs_config) != "blob":
         raise RuntimeError(f"jobs-конфиг '{project.jobs_config}' не найден в git-ref '{git_ref}'")
     config_text = project_config.git_show(repo_root, git_ref, project.jobs_config)
-    schema_text, schema_source = _schema_text(repo_root, git_ref, project)
+    schema_text, schema_source = _schema_text(repo_root, git_ref, project,
+                                              project_config.config_version_from_text(config_text))
     load_and_validate_text(config_text, schema_text, default_timezone=project.default_timezone)
     log(f"[config] {project.jobs_config} провалидирован ({schema_source}; version, timezone)")
 

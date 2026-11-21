@@ -3,7 +3,12 @@
 1) по каждому модулю: папка root_folder_path/модуль (недостающие уровни создаются; в dry-run НЕ
    создаются — все job'ы в отсутствующей папке считаются «будут созданы», её содержимое не читается) -> по каждому job'у: definition create/update/skip ->
    (если definition обновился — снять текущее расписание перед обновлением, пересоздать после) ->
-   расписание reconcile (create/update/skip/remove) по текущему конфигу.
+   расписание reconcile (create/update/skip/remove) по текущему конфигу; у существующего jobRequest
+   срок хранения запусков (expiresAfter) приводится к конфигу PUT'ом на месте, новый создаётся сразу
+   со сроком. Срок: expires_after джоба -> job_expires_after из deploy.yaml (дефолт P7D) -> без
+   deploy.yaml legacy.JOB_EXPIRES_AFTER. expires_after — ключ деплоя, в job definition не уходит;
+   у джоба без расписания он игнорируется с предупреждением. Наши orphan jobRequest, которые не
+   удаляются в этом прогоне (нет --allow-delete-orphans), получают срок job_expires_after проекта.
 3) лишние файлы/пустые папки в managed-папках — report-only, либо удаление под allow_delete.
 4) анализ jobRequest/scheduler по всему окружению: наши orphan, чужие на наших job'ах, битые ссылки.
 5) отчёт (консоль + файл).
@@ -27,30 +32,46 @@ from amldeploy.viya.folders import resolve_folder_path
 from amldeploy.viya.reporting import Report
 
 
+# ключи jobs-конфига, относящиеся к деплою, а не к содержимому job definition
+_DEPLOY_ONLY_KEYS = ("expires_after",)
+
+
+def _definition_payload(job):
+    return {k: v for k, v in job.items() if k not in _DEPLOY_ONLY_KEYS}
+
+
 def _reconcile_schedule(client, folder_name, job, job_definition_uri, all_scheduler_jobs, dry_run, log,
-                        managed_by=job_requests.MANAGED_BY):
+                        managed_by=job_requests.MANAGED_BY, expires_after=None):
+    """Возвращает (schedule_action, request_action); request_action — expires_updated /
+    would_update_expires / None."""
     job_key = job_requests.build_job_key(folder_name, job["name"])
     name = job["name"]
 
     if "schedule" in job:
         req, changed = job_requests.ensure(client, name, job_definition_uri, job_key, dry_run=dry_run, log=log,
-                                           managed_by=managed_by)
+                                           managed_by=managed_by, expires_after=expires_after)
         if dry_run and changed:
             # jobRequest будет создан/пересоздан -> у нового id расписания ещё нет, оно будет создано
             log(f"[dry-run] '{name}': расписание будет создано (вместе с jobRequest)")
-            return "would_create"
-        return scheduler.ensure(client, name, req["id"], job["schedule"], all_scheduler_jobs, dry_run=dry_run, log=log)[1]
+            return "would_create", None
+        request_action = None
+        if not changed and expires_after is not None:
+            # новый jobRequest уже создан со сроком; существующему срок приводится на месте
+            request_action = job_requests.ensure_expires(client, req, expires_after, dry_run=dry_run, log=log)
+        schedule_action = scheduler.ensure(client, name, req["id"], job["schedule"], all_scheduler_jobs,
+                                           dry_run=dry_run, log=log)[1]
+        return schedule_action, request_action
 
     existing_req = job_requests.find_managed_by_key(client, job_key, managed_by)
     if existing_req is None:
-        return None
+        return None, None
     removed = scheduler.unschedule(client, existing_req["id"], all_scheduler_jobs, dry_run=dry_run, log=log)
     if dry_run:
         log(f"[dry-run] jobRequest '{name}': будет удалён (расписание в конфиге больше не задано)")
-        return "would_remove" if removed else None
+        return ("would_remove" if removed else None), None
     job_requests.delete_request(client, existing_req["id"])
     log(f"[jobRequest] '{name}': удалён (расписание в конфиге больше не задано)")
-    return "removed" if removed else None
+    return ("removed" if removed else None), None
 
 
 def _teardown_before_update(client, folder_name, job, all_scheduler_jobs, dry_run, log,
@@ -121,8 +142,14 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
 
         for job in jobs:
             name = job["name"]
+            expires_after = job.get("expires_after", project.job_expires_after)
+            if "expires_after" in job and "schedule" not in job:
+                log(f"[jobRequest] ПРЕДУПРЕЖДЕНИЕ: job '{name}': expires_after={job['expires_after']!r} "
+                    f"игнорируется — у джоба нет расписания, поэтому нет и нашего jobRequest")
+            request_action = None
             try:
-                result = job_definitions.deploy(client, folder_uri, job, dry_run=dry_run, log=log)
+                result = job_definitions.deploy(client, folder_uri, _definition_payload(job), dry_run=dry_run,
+                                                log=log)
                 all_job_definition_uris.append(result["job_definition_uri"])
 
                 if result["action"] == "updated":
@@ -139,9 +166,9 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     schedule_action = "would_create"
                     log(f"[dry-run] '{name}': расписание будет создано (вместе с jobRequest)")
                 elif result["job_definition_uri"] is not None:
-                    schedule_action = _reconcile_schedule(
+                    schedule_action, request_action = _reconcile_schedule(
                         client, folder_name, job, result["job_definition_uri"], all_scheduler_jobs, dry_run, log,
-                        managed_by=managed_by,
+                        managed_by=managed_by, expires_after=expires_after,
                     )
                 else:
                     log(f"[schedule] '{name}': пропуск — job definition будет создан только в реальном прогоне")
@@ -151,7 +178,8 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     # (_reconcile_schedule), поэтому в анализе orphans его не считаем ещё раз
                     expected_job_keys.add(job_requests.build_job_key(folder_name, name))
 
-                report.add_job_result(folder_name, name, result["action"], schedule_action)
+                report.add_job_result(folder_name, name, result["action"], schedule_action,
+                                      request_action=request_action)
             except (requests.HTTPError, RuntimeError) as e:
                 message = e.response.text if isinstance(e, requests.HTTPError) else str(e)
                 log(f"[job] '{name}': ОШИБКА — {message}")
@@ -178,6 +206,20 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
     orphan_report = orphans.analyze(client, expected_job_keys, [u for u in all_job_definition_uris if u],
                                     managed_by=managed_by)
     report.set_orphans(orphan_report)
+
+    if not allow_delete_orphans:
+        # наши сироты остаются в Viya (и, возможно, на расписании) -> срок хранения и им: дефолт проекта
+        for req in orphan_report["_raw_orphan_requests"]:
+            try:
+                action = job_requests.ensure_expires(client, req, project.job_expires_after,
+                                                     dry_run=dry_run, log=log)
+            except (requests.HTTPError, RuntimeError) as e:
+                message = e.response.text if isinstance(e, requests.HTTPError) else str(e)
+                log(f"[jobRequest] orphan '{req.get('name')}': ОШИБКА обновления срока — {message}")
+                report.add_orphan_expires(req, "error", error=message)
+                continue
+            if action:
+                report.add_orphan_expires(req, action)
 
     if allow_delete_orphans and orphan_report["_raw_orphan_requests"]:
         all_sched = orphan_report["_all_scheduler_jobs"]

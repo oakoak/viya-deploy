@@ -49,7 +49,7 @@
 | `viya/deploy.py` | Оркестратор деплоя в Viya (раздел 8). |
 | `viya/folders.py` | Папки SAS Content: поиск и создание пути (в dry-run не создаются). |
 | `viya/job_definitions.py` | Создание, обновление и пропуск job definition по `name, description, type, code, parameters`. |
-| `viya/job_requests.py` | jobRequest'ы с метками `managedBy=<managed_by>` и `jobKey=<folder>/<job>`. |
+| `viya/job_requests.py` | jobRequest'ы с метками `managedBy=<managed_by>` и `jobKey=<folder>/<job>`; срок хранения запусков `expiresAfter` (создание и PUT на месте). |
 | `viya/scheduler.py` | Расписания `minutely`, `hourly`, `daily`; сравнение без учёта `startDate`. |
 | `viya/cleanup.py` | Лишние объекты и пустые папки в управляемых папках. |
 | `viya/orphans.py` | Анализ окружения: наши осиротевшие jobRequest'ы, чужие jobRequest'ы на наших определениях, битые ссылки. |
@@ -82,10 +82,11 @@
 | `project` | нет | имя проекта для логов и отчётов |
 | `content_dirs` | `legacy.CONTENT_DIRS` | каталоги верхнего уровня в сборке |
 | `jobs_config` | `legacy.JOBS_CONFIG` | jobs-конфиг; обязан лежать внутри одного из `content_dirs` |
-| `jobs_schema` | `null` | `null` — legacy-схема из сборки, если она есть, иначе схема пакета |
+| `jobs_schema` | `null` | `null` — legacy-схема из сборки, если она есть и jobs-конфиг `version: 2`; иначе схема пакета |
 | `dist_dir` | `dist` | каталог архивов при build |
 | `managed_by` | `legacy.MANAGED_BY` | метка `properties.managedBy` у наших jobRequest |
 | `default_timezone` | нет | timezone расписаний без явного timezone |
+| `job_expires_after` | `P7D` (без файла — `legacy.JOB_EXPIRES_AFTER`) | срок хранения запусков: `expiresAfter` у наших jobRequest, ISO 8601 `PnDTnHnMnS` больше нуля; пустое/неверное значение — ошибка |
 
 Неизвестные ключи — ошибка. Пути — только относительные, без `..`. На сервере `deploy.yaml` читается из каталога сборки: `current/` или, для `switch/release --dry-run`, из целевой/распакованной сборки.
 
@@ -187,7 +188,7 @@ SAS-потребители должны ссылаться на `custom_config/c
 
 ## 7. Jobs-конфиг
 
-Путь задаёт `deploy.yaml: jobs_config` (дефолт `jobs/config.yaml`), на сервере он читается из `current/`. Схема — JSON Schema draft-07 из пакета (`amldeploy/schemas/config.schema.yaml`) или legacy `jobs/config.schema.yaml` из сборки.
+Путь задаёт `deploy.yaml: jobs_config` (дефолт `jobs/config.yaml`), на сервере он читается из `current/`. Схема — JSON Schema draft-07: `jobs_schema` из `deploy.yaml`, если задан; иначе legacy `jobs/config.schema.yaml` из сборки, но только для конфига `version: 2`; иначе схема из пакета (`amldeploy/schemas/config.schema.yaml`). Выбор делает `ProjectConfig.schema_path` (сервер) и `build._schema_text` (build) по одному правилу (`legacy_schema_applies(version)`). Legacy-схема AML v2 (`additionalProperties: false`) не знает новых ключей джоба (`loader.NEW_JOB_KEYS`: `expires_after`); если она их встречает, загрузчик выдаёт отдельную ошибку с подсказкой перейти на `version: 3`.
 
 ```yaml
 version: 3                     # 2 или 3
@@ -199,6 +200,7 @@ modules:                       # minItems: 1
         code: |                # SAS-код inline
         description: ...       # по умолчанию ""
         type: Compute          # по умолчанию
+        expires_after: PT72H   # необязательно; срок хранения запусков, иначе job_expires_after из deploy.yaml
         parameters: [{name, type, defaultValue, required, version}]
         schedule:              # необязательно
           type: daily          # daily: every, at "HH:MM"; minutely/hourly: every
@@ -207,7 +209,7 @@ modules:                       # minItems: 1
           timezone: UTC        # нет — default_timezone из deploy.yaml; для version 2 — legacy-дефолт
 ```
 
-Сверх схемы проверяются версия, уникальность имён job'ов в модуле и существование timezone. Строгая проверка timezone — при наличии `zoneinfo` (Python 3.9+); на 3.8 без backports она пропускается.
+Сверх схемы проверяются версия, уникальность имён job'ов в модуле, `expires_after` (длительность больше нуля, `fullmatch`) и существование timezone. `expires_after` — ключ деплоя: в payload job definition он не попадает (`deploy._definition_payload`). Строгая проверка timezone — при наличии `zoneinfo` (Python 3.9+); на 3.8 без backports она пропускается.
 
 ## 8. Деплой в SAS Viya (`viya/deploy.run`)
 
@@ -216,9 +218,12 @@ modules:                       # minItems: 1
    - папка `root_folder_path/folder_name` (недостающие уровни создаются; в dry-run — нет, job'ы в отсутствующей папке считаются «будут созданы»);
    - job definition создаётся, обновляется или пропускается. Если определение обновилось, текущий jobRequest и расписание снимаются и создаются заново;
    - расписание приводится к конфигу (create/update/skip/remove);
+   - срок хранения запусков: новый jobRequest создаётся с `expiresAfter`; у существующего с другим сроком — `PUT` с ETag на месте (`job_requests.ensure_expires`), без пересоздания jobRequest и без изменения расписания. Сравниваются длительности (`P7D` = `PT168H`). Если элемент списка jobRequest не содержит `expiresAfter`, читается полный объект (GET, допустим и в dry-run). Если jobRequest исчез между list и GET (404) или GET не вернул ETag — ошибка джоба в отчёте, PUT без `If-Match` не отправляется. Действие попадает в отчёт: `request_action` джоба `expires_updated` / `would_update_expires`, счётчики `request_*` в summary. `expires_after` у джоба без расписания игнорируется с предупреждением в логе;
    - лишние объекты и пустые подпапки в папке модуля попадают в отчёт; с `--allow-delete` удаляются.
-3. Анализ окружения: наши осиротевшие jobRequest'ы (`managedBy=<managed_by>`, но `jobKey` нет в конфиге), чужие jobRequest'ы на наших определениях, битые ссылки. С `--allow-delete-orphans` осиротевшие удаляются вместе с расписанием.
+3. Анализ окружения: наши осиротевшие jobRequest'ы (`managedBy=<managed_by>`, но `jobKey` нет в конфиге), чужие jobRequest'ы на наших определениях, битые ссылки. С `--allow-delete-orphans` осиротевшие удаляются вместе с расписанием; без флага они получают срок хранения `job_expires_after` проекта тем же `ensure_expires` (в dry-run — только в отчёте, `orphan_requests_expires`; ошибка учитывается в `failed`).
 4. Отчёт в консоль и в `logs/deploy_report.{json,txt}`. Код возврата 1, если хотя бы один job завершился с ошибкой.
+
+Срок хранения (`expiresAfter`, проба P5 на aml3): по завершении запуска Viya ставит ему `expirationTimeStamp` = конец + `expiresAfter` и после истечения удаляет запуск вместе с логом (у лога `parentUri` указывает на запуск). Запуски по расписанию (`POST /jobRequests/{id}/jobs` без тела) берут срок из jobRequest. jobRequest есть только у джобов с расписанием, поэтому ручные запуски из SAS Studio / Environment Manager срок не получают.
 
 Свои объекты: jobRequest — свойства `managedBy=<managed_by>` и `jobKey=<folder_name>/<job_name>`; расписание — по ссылке `request.uri` на наш jobRequest (у scheduler properties не сохраняются). Без `deploy.yaml` метка — `legacy.MANAGED_BY`, поэтому объекты, созданные инструментом v2, остаются своими.
 
@@ -269,6 +274,7 @@ modules:                       # minItems: 1
 | Новые имена (`viya-deploy`, `viya-deploy.env`, `deploy.log`, `viya-deploy.config`) с чтением старых | Уже установленный сервер продолжает работать после апгрейда без переименований. |
 | Идемпотентный reconcile с метками `managedBy` и `jobKey` | Повторный деплой не порождает дублей; свои объекты отличаются от созданных вручную. |
 | Удаление в Viya только по явным флагам | Защита объектов, созданных вручную. |
+| Срок хранения запусков (`expiresAfter`) обязателен у всех наших jobRequest, дефолт `P7D`; меняется PUT на месте | Без срока запуски и логи копятся бесконечно (613 700 на aml3). Пересоздание jobRequest сломало бы ссылку расписания. |
 | `startDate` расписания не сравнивается | Иначе расписание пересоздавалось бы при каждом запуске. |
 | Ленивая инициализация клиента Viya | `build`, `list` не требуют реквизитов и сети. |
 | Audit-лог только на дозапись | Трассируемость действий на сервере. |
@@ -301,4 +307,5 @@ modules:                       # minItems: 1
 - релиз не транзакционен относительно Viya, нет команды `rollback`, нет блокировки, нет очистки старых сборок и временных `.incoming-*`/`.trash-*` после обрыва (B1, B2, B9);
 - активная сборка хранится в двух местах: в `build/.current` и в симлинке `current`;
 - экранирование значений в фильтрах Viya (B5), O(N²) запросов (B6), checksum архива (B8) — бэклог;
+- срок хранения получают только запуски через наш jobRequest (джобы с расписанием); ручные запуски из SAS Studio / Environment Manager его не получают, накопленные до первого деплоя запуски срок не получают;
 - при пересоздании jobRequest из-за изменённого определения его расписание остаётся битым в Viya (бэклог фазы 0).

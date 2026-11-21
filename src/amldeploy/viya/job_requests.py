@@ -6,8 +6,14 @@ CRUD jobRequest'ов. jobRequest — обёртка над jobDefinition, нео
 
 Значение managedBy — из проектного конфига (deploy.yaml: managed_by), дефолт — legacy-метка v2,
 чтобы объекты, созданные инструментом v2, оставались «нашими». Формат jobKey не меняется.
+
+expiresAfter (фаза 1.5) — срок хранения запусков: по завершении запуска Viya ставит ему
+expirationTimeStamp = конец + expiresAfter и потом удаляет запуск вместе с логом. Запуски по
+расписанию (scheduler -> POST /jobRequests/{id}/jobs без тела) берут срок из jobRequest. При
+создании срок кладётся в payload; у существующего jobRequest с другим сроком — PUT с ETag на месте
+(ensure_expires): id не меняется, расписание, ссылающееся на jobRequest, не трогается (проба P5).
 """
-from amldeploy import legacy
+from amldeploy import legacy, project_config
 
 MANAGED_BY = legacy.MANAGED_BY
 
@@ -40,7 +46,11 @@ def find_managed_by_key(client, job_key, managed_by=MANAGED_BY):
     return matches[0] if matches else None
 
 
-def create(client, name, job_definition_uri, job_key, managed_by=MANAGED_BY):
+def request_uri(request_id):
+    return f"/jobExecution/jobRequests/{request_id}"
+
+
+def create(client, name, job_definition_uri, job_key, managed_by=MANAGED_BY, expires_after=None):
     payload = {
         "name": name,
         "jobDefinitionUri": job_definition_uri,
@@ -49,15 +59,58 @@ def create(client, name, job_definition_uri, job_key, managed_by=MANAGED_BY):
             {"name": "jobKey", "value": job_key},
         ],
     }
+    if expires_after is not None:
+        payload["expiresAfter"] = expires_after
     return client.post_json("/jobExecution/jobRequests", payload)
 
 
 def delete_request(client, request_id):
-    return client.delete(f"/jobExecution/jobRequests/{request_id}")
+    return client.delete(request_uri(request_id))
 
 
-def ensure(client, name, job_definition_uri, job_key, dry_run=False, log=print, managed_by=MANAGED_BY):
-    """Найти-или-создать наш jobRequest для job'а. Пересоздаёт, если он ссылается на другой jobDefinition."""
+def expires_matches(current, expected):
+    """Совпадает ли срок: сравниваются длительности (P7D == PT168H), чтобы возможная нормализация
+    значения сервером не давала вечного обновления. Нечитаемое/пустое текущее значение — не совпадает."""
+    current_seconds = project_config.parse_duration(current)
+    return current_seconds is not None and current_seconds == project_config.parse_duration(expected)
+
+
+def ensure_expires(client, request, expires_after, dry_run=False, log=print):
+    """Привести expiresAfter существующего jobRequest к expires_after. Возвращает None (совпадает),
+    'expires_updated' (PUT на месте) или 'would_update_expires' (dry-run, изменяющих запросов нет).
+
+    Ошибка (RuntimeError): jobRequest исчез между list и GET (404) или GET не вернул ETag.
+    Элемент списка /jobExecution/jobRequests может не содержать expiresAfter — тогда и для PUT
+    читается полный объект с ETag (GET допустим и в dry-run)."""
+    name = request.get("name")
+    if "expiresAfter" in request and expires_matches(request.get("expiresAfter"), expires_after):
+        return None
+    uri = request_uri(request["id"])
+    full, etag = client.get_json_with_etag(uri)
+    if full is None:
+        raise RuntimeError(f"jobRequest '{name}' (id={request['id']}) не найден при обновлении срока "
+                           f"хранения: удалён между чтением списка и GET")
+    current = full.get("expiresAfter")
+    if expires_matches(current, expires_after):
+        return None
+    if dry_run:
+        log(f"[dry-run] jobRequest '{name}': будет обновлён срок хранения запусков "
+            f"expiresAfter {current!r} -> {expires_after!r}")
+        return "would_update_expires"
+    if not etag:
+        raise RuntimeError(f"jobRequest '{name}' (id={request['id']}): Viya не вернула ETag, срок хранения "
+                           f"не обновлён (PUT без If-Match не отправляется)")
+    updated = dict(full)
+    updated["expiresAfter"] = expires_after
+    client.put_json(uri, updated, etag)
+    log(f"[jobRequest] '{name}': срок хранения запусков expiresAfter {current!r} -> {expires_after!r}")
+    return "expires_updated"
+
+
+def ensure(client, name, job_definition_uri, job_key, dry_run=False, log=print, managed_by=MANAGED_BY,
+           expires_after=None):
+    """Найти-или-создать наш jobRequest для job'а. Пересоздаёт, если он ссылается на другой jobDefinition.
+    Новый jobRequest создаётся с expires_after (если задан); срок существующего приводит ensure_expires."""
     existing = find_managed_by_key(client, job_key, managed_by)
     if existing is not None and existing.get("jobDefinitionUri") == job_definition_uri:
         log(f"[jobRequest] '{name}': уже существует (id={existing['id']})")
@@ -72,6 +125,6 @@ def ensure(client, name, job_definition_uri, job_key, dry_run=False, log=print, 
         log(f"[jobRequest] '{name}': ссылается на устаревший jobDefinition, пересоздаю")
         delete_request(client, existing["id"])
 
-    created = create(client, name, job_definition_uri, job_key, managed_by)
+    created = create(client, name, job_definition_uri, job_key, managed_by, expires_after=expires_after)
     log(f"[jobRequest] '{name}': создан (id={created['id']})")
     return created, True

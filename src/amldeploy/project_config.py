@@ -13,9 +13,12 @@ legacy-дефолты формата v2 (amldeploy/legacy.py) — так раб�
     dist_dir: dist                   # каталог архивов при build, относительно корня репозитория
     managed_by: fraud_deploy         # метка properties.managedBy наших jobRequest
     default_timezone: UTC            # timezone расписаний без явного timezone
+    job_expires_after: P7D           # срок хранения запусков (jobRequest.expiresAfter), ISO 8601
 
 Дефолты (файла нет или ключ не задан) — legacy.py; dist_dir — DEFAULT_DIST_DIR; project,
-jobs_schema, default_timezone — не заданы. Пример — examples/aml/deploy.yaml.
+jobs_schema, default_timezone — не заданы; job_expires_after — DEFAULT_JOB_EXPIRES_AFTER
+(без файла — legacy.JOB_EXPIRES_AFTER). Пустой или невалидный job_expires_after — ошибка: бессрочных
+наших джобов нет. В джобе срок переопределяется ключом expires_after jobs-конфига. Пример — examples/aml/deploy.yaml.
 
 Неизвестные ключи — ошибка (опечатка не должна тихо давать дефолт). Все пути — относительные,
 через '/', без '..'.
@@ -34,7 +37,16 @@ DEFAULT_DIST_DIR = "dist"
 _RESERVED_TOP = {"BUILD_INFO", PROJECT_FILE}
 
 KEYS = ("project", "content_dirs", "jobs_config", "jobs_schema", "dist_dir", "managed_by",
-        "default_timezone")
+        "default_timezone", "job_expires_after")
+
+DEFAULT_JOB_EXPIRES_AFTER = "P7D"
+
+# ISO 8601 длительность в подмножестве java.time.Duration: дни, часы, минуты, целые секунды.
+# Годы/месяцы/недели не принимаем: их длина неоднозначна, и не известно, разберёт ли их Viya.
+# Тот же pattern — в схеме пакета (expires_after); там '$' допускает '\n', поэтому окончательная
+# проверка — здесь, через fullmatch.
+_DURATION_RE = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
+DURATION_HINT = "ISO 8601 длительность больше нуля: дни/часы/минуты/секунды, например P7D, PT72H, PT30M"
 
 # каталог верхнего уровня: одно имя, без скрытых и служебных.
 # Регулярки проверяются через fullmatch: '$' в match/search допускает завершающий '\n'.
@@ -51,6 +63,18 @@ except ImportError:  # pragma: no cover - зависит от версии pytho
         _available_timezones = _zoneinfo.available_timezones
     except ImportError:
         _available_timezones = None
+
+
+def parse_duration(value):
+    """Длительность ISO 8601 (PnDTnHnMnS) в секундах; None — не строка, не тот формат или ноль."""
+    if not isinstance(value, str):
+        return None
+    m = _DURATION_RE.fullmatch(value)
+    if not m or value.endswith("T"):
+        return None
+    days, hours, minutes, seconds = (int(g) if g else 0 for g in m.groups())
+    total = ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+    return total or None
 
 
 def known_timezones():
@@ -74,7 +98,7 @@ def package_schema_path():
 class ProjectConfig:
     def __init__(self, exists=False, project=None, content_dirs=None, jobs_config=None,
                  jobs_schema=None, dist_dir=None, managed_by=None, default_timezone=None,
-                 source=PROJECT_FILE):
+                 job_expires_after=None, source=PROJECT_FILE):
         self.exists = exists
         self.source = source
         self.project = project
@@ -84,6 +108,9 @@ class ProjectConfig:
         self.dist_dir = dist_dir if dist_dir is not None else DEFAULT_DIST_DIR
         self.managed_by = managed_by if managed_by is not None else legacy.MANAGED_BY
         self.default_timezone = default_timezone
+        if job_expires_after is None:
+            job_expires_after = DEFAULT_JOB_EXPIRES_AFTER if exists else legacy.JOB_EXPIRES_AFTER
+        self.job_expires_after = job_expires_after
 
     def __repr__(self):
         fields = ", ".join(f"{k}={getattr(self, k)!r}" for k in ("exists",) + KEYS)
@@ -92,25 +119,48 @@ class ProjectConfig:
     def in_content_dirs(self, rel_path):
         return rel_path.split("/", 1)[0] in self.content_dirs and "/" in rel_path
 
-    def legacy_schema_applies(self):
-        """jobs/config.schema.yaml (раскладка репозитория v2) учитывается, только если jobs_schema не задан
-        и этот файл упаковывается в сборку (jobs/ входит в content_dirs) — иначе build и сервер
-        выбрали бы разные схемы."""
-        return self.jobs_schema is None and self.in_content_dirs(legacy.JOBS_SCHEMA)
+    def legacy_schema_applies(self, config_version=None):
+        """jobs/config.schema.yaml (раскладка репозитория v2) учитывается, только если jobs_schema не задан,
+        этот файл упаковывается в сборку (jobs/ входит в content_dirs) — иначе build и сервер
+        выбрали бы разные схемы — и jobs-конфиг не version 3+: legacy-схема AML v2
+        (additionalProperties: false) не знает новых ключей (expires_after и др.), поэтому для
+        version 3 берётся схема из пакета. config_version=None (не удалось прочитать) — как v2."""
+        if self.jobs_schema is not None or not self.in_content_dirs(legacy.JOBS_SCHEMA):
+            return False
+        return not (isinstance(config_version, int) and not isinstance(config_version, bool)
+                    and config_version > legacy.FORMAT_VERSION_V2)
 
     def config_path(self, build_dir):
         return os.path.join(build_dir, *self.jobs_config.split("/"))
 
     def schema_path(self, build_dir):
         """Схема jobs-конфига в каталоге сборки: jobs_schema -> legacy jobs/config.schema.yaml,
-        если он есть в сборке -> схема из пакета."""
+        если он есть в сборке и конфиг не version 3+ -> схема из пакета."""
         if self.jobs_schema is not None:
             return os.path.join(build_dir, *self.jobs_schema.split("/"))
-        if self.legacy_schema_applies():
+        if self.legacy_schema_applies(read_config_version(self.config_path(build_dir))):
             candidate = os.path.join(build_dir, *legacy.JOBS_SCHEMA.split("/"))
             if os.path.isfile(candidate):
                 return candidate
         return package_schema_path()
+
+
+def config_version_from_text(text):
+    """version jobs-конфига из текста; None, если YAML не читается или version нет — тогда
+    решение о схеме принимается как для v2, а ошибку покажет валидация."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    return data.get("version") if isinstance(data, dict) else None
+
+
+def read_config_version(config_path):
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            return config_version_from_text(f.read())
+    except OSError:
+        return None
 
 
 def _err(source, message):
@@ -157,6 +207,13 @@ def _timezone(value, source):
     return value
 
 
+def _expires_after(value, source):
+    if parse_duration(value) is None:
+        raise _err(source, f"job_expires_after: ожидается {DURATION_HINT} (срок обязателен), "
+                           f"получено {value!r}")
+    return value
+
+
 def parse(data, source=PROJECT_FILE):
     """Проверить разобранный YAML (None = пустой файл) и вернуть ProjectConfig."""
     if data is None:
@@ -182,6 +239,8 @@ def parse(data, source=PROJECT_FILE):
         kw["managed_by"] = _label(data["managed_by"], "managed_by", source)
     if data.get("default_timezone") is not None:
         kw["default_timezone"] = _timezone(data["default_timezone"], source)
+    if "job_expires_after" in data:
+        kw["job_expires_after"] = _expires_after(data["job_expires_after"], source)
     config = ProjectConfig(**kw)
 
     for key in ("jobs_config", "jobs_schema"):

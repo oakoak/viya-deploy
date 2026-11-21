@@ -10,6 +10,11 @@ parameters[].version, schedule.timezone).
 version конфига обязана входить в SUPPORTED_FORMAT_VERSIONS инструмента. Проверяется и при сборке
 (build, до упаковки), и при деплое (deploy).
 
+expires_after джоба (срок хранения запусков) проверяется здесь как ISO 8601 длительность больше нуля
+(pattern схемы не ловит ноль и завершающий '\n'); дефолт из deploy.yaml подставляет viya/deploy.py.
+Если схема — legacy jobs/config.schema.yaml v2 и не знает новых ключей (NEW_JOB_KEYS), выдаётся
+понятная ошибка с подсказкой перейти на version 3.
+
 timezone расписания без явного timezone: default_timezone проекта (deploy.yaml) -> для version 2
 legacy-дефолт (legacy.DEFAULT_TIMEZONE_V2) -> для version 3 ошибка валидации (до запросов в Viya).
 
@@ -26,6 +31,10 @@ from amldeploy.version import FORMAT_VERSION, SUPPORTED_FORMAT_VERSIONS
 
 DEFAULT_JOB_TYPE = "Compute"
 DEFAULT_PARAMETER_VERSION = 1
+
+# ключи джоба, появившиеся после формата v2 (фаза 1.5+). Legacy-схема AML v2
+# (jobs/config.schema.yaml, additionalProperties: false) их не знает — для неё отдельная ошибка.
+NEW_JOB_KEYS = ("expires_after",)
 
 def _load_yaml_text(text):
     return yaml.safe_load(text)
@@ -95,6 +104,10 @@ def _validate_business_rules(config):
                     errors.append(f"module '{module_label}': дублирующееся имя job'а в конфиге: '{name}'")
                 names_seen.add(name)
 
+            if "expires_after" in job and project_config.parse_duration(job["expires_after"]) is None:
+                errors.append(f"module '{module_label}', job '{name}': expires_after={job['expires_after']!r} — "
+                              f"ожидается {project_config.DURATION_HINT}")
+
             schedule = job.get("schedule")
             if not schedule:
                 continue
@@ -106,11 +119,27 @@ def _validate_business_rules(config):
         raise RuntimeError("Ошибки валидации конфига:\n  - " + "\n  - ".join(errors))
 
 
+def _unknown_new_keys(error):
+    """Новые ключи джоба, которые схема отвергла как additionalProperties (legacy-схема v2)."""
+    if error.validator != "additionalProperties" or not isinstance(error.instance, dict):
+        return []
+    known = (error.schema or {}).get("properties") or {}
+    return [k for k in NEW_JOB_KEYS if k in error.instance and k not in known]
+
+
 def _validate_against_schema(config, schema):
     validator_cls = jsonschema.validators.validator_for(schema)
     validator_cls.check_schema(schema)
     validator = validator_cls(schema)
     schema_errors = sorted(validator.iter_errors(config), key=lambda e: list(e.path))
+    new_keys = sorted({k for e in schema_errors for k in _unknown_new_keys(e)})
+    if new_keys:
+        raise RuntimeError(
+            f"Ошибки валидации конфига (schema): ключи {', '.join(new_keys)} не поддерживаются схемой "
+            f"jobs-конфига — это legacy-схема формата v2 (обычно {legacy.JOBS_SCHEMA}, "
+            f"additionalProperties: false). Укажите в jobs-конфиге version: 3 — тогда используется схема "
+            f"из пакета инструмента, — либо удалите/обновите {legacy.JOBS_SCHEMA} или jobs_schema из deploy.yaml."
+        )
     if schema_errors:
         formatted = [f"{'/'.join(str(p) for p in e.path) or '<root>'}: {e.message}" for e in schema_errors]
         raise RuntimeError("Ошибки валидации конфига (schema):\n  - " + "\n  - ".join(formatted))

@@ -36,6 +36,11 @@ properties:
                 type: string
                 minLength: 1
               code: {type: string, minLength: 1}
+              expires_after:
+                description: "Срок хранения запусков и их логов (jobRequest.expiresAfter), ISO 8601 длительность больше нуля: P7D, PT72H, PT30M. Переопределяет job_expires_after из deploy.yaml; действует только для джобов с расписанием (у них есть наш jobRequest). Годы, месяцы и недели не поддерживаются."
+                type: string
+                maxLength: 32  # '$' в python-regex допускает завершающий '\n'; полная проверка — в загрузчике
+                pattern: "^P(?=\\d|T\\d)(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$"
               parameters:
                 type: array
                 items:

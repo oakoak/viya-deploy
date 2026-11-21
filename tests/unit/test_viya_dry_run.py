@@ -152,6 +152,14 @@ class FakeViya:
             return {k: v for k, v in d.items() if k != "folder"}
         if path == "/jobExecution/jobRequests":
             return self._items(self._filter(list(self.reqs), flt, self._field))
+        m = re.match(r"^/jobExecution/jobRequests/([^/]+)$", path)
+        if m:  # полный jobRequest с ETag (срок хранения expiresAfter читается перед PUT, и в dry-run)
+            for r in self.reqs:
+                if r["id"] == m.group(1):
+                    context.headers["ETag"] = f'"etag-{r["id"]}"'
+                    return dict(r)
+            context.status_code = 404
+            return {}
         if path == "/scheduler/jobs":
             return self._items(list(self.scheds))
         context.status_code = 404

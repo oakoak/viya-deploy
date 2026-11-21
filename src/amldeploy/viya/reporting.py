@@ -13,11 +13,15 @@ class Report:
             "created": 0, "updated": 0, "skipped": 0, "failed": 0,
             "schedule_created": 0, "schedule_updated": 0, "schedule_skipped": 0, "schedule_removed": 0,
             "schedule_would_create": 0, "schedule_would_update": 0, "schedule_would_remove": 0,
+            # действия над самим jobRequest (сейчас — срок хранения запусков expiresAfter, PUT на месте)
+            "request_expires_updated": 0, "request_would_update_expires": 0,
         }
         self.folders = {}              # folder_name -> {path, action: exists|created|would_create}
         self.unexpected_members = {}   # folder_name -> [member summary]
         self.empty_folders = {}        # folder_name -> [member summary]
         self.orphans = None            # dict из orphans.analyze()
+        # срок хранения у наших сирот, которые в этом прогоне не удаляются: [{id, name, action[, error]}]
+        self.orphan_requests_expires = []
         self.deleted = []              # что реально удалили в этом прогоне (allow_delete)
         self.would_delete = []         # что было бы удалено (dry-run + allow_delete/allow_delete_orphans)
 
@@ -33,8 +37,10 @@ class Report:
         self._module(folder_name)
         self.folders[folder_name] = {"path": path, "action": action}
 
-    def add_job_result(self, folder_name, job_name, definition_action, schedule_action=None, error=None):
-        entry = {"job_name": job_name, "definition_action": definition_action, "schedule_action": schedule_action, "error": error}
+    def add_job_result(self, folder_name, job_name, definition_action, schedule_action=None, error=None,
+                       request_action=None):
+        entry = {"job_name": job_name, "definition_action": definition_action, "schedule_action": schedule_action,
+                 "request_action": request_action, "error": error}
         self._module(folder_name)["jobs"].append(entry)
         if error:
             self.summary["failed"] += 1
@@ -43,6 +49,8 @@ class Report:
             self.summary[definition_action] += 1
         if schedule_action:
             self.summary[f"schedule_{schedule_action}"] += 1
+        if request_action:
+            self.summary[f"request_{request_action}"] += 1
 
     def set_unexpected_members(self, folder_name, members):
         if members:
@@ -54,6 +62,15 @@ class Report:
 
     def set_orphans(self, orphans):
         self.orphans = {k: v for k, v in orphans.items() if not k.startswith("_")}
+
+    def add_orphan_expires(self, item, action, error=None):
+        entry = {"id": item.get("id"), "name": item.get("name"), "action": action}
+        if error:
+            entry["error"] = error
+            self.summary["failed"] += 1
+        else:
+            self.summary[f"request_{action}"] += 1
+        self.orphan_requests_expires.append(entry)
 
     def add_deleted(self, kind, item):
         self.deleted.append({"kind": kind, "id": item.get("id"), "name": item.get("name")})
@@ -70,6 +87,7 @@ class Report:
             "unexpected_members": self.unexpected_members,
             "empty_folders": self.empty_folders,
             "orphans": self.orphans,
+            "orphan_requests_expires": self.orphan_requests_expires,
             "deleted": self.deleted,
             "would_delete": self.would_delete,
         }
@@ -88,7 +106,8 @@ class Report:
                     lines.append(f"  [{job['job_name']}] ОШИБКА: {job['error']}")
                 else:
                     sched = f", schedule={job['schedule_action']}" if job["schedule_action"] else ""
-                    lines.append(f"  [{job['job_name']}] definition={job['definition_action']}{sched}")
+                    req = f", jobRequest={job['request_action']}" if job.get("request_action") else ""
+                    lines.append(f"  [{job['job_name']}] definition={job['definition_action']}{sched}{req}")
 
         if self.unexpected_members:
             lines.append("\n--- Лишние объекты в папках ---")
@@ -113,6 +132,11 @@ class Report:
                 lines.append(f"  БИТЫЕ scheduler job (ссылка на удалённый jobRequest): {[r['name'] for r in o['broken_schedulers']]}")
             if not any(o.get(k) for k in ["our_orphan_requests", "unmanaged_requests_on_our_definitions", "broken_requests", "broken_schedulers"]):
                 lines.append("  аномалий не найдено")
+        if self.orphan_requests_expires:
+            lines.append("  срок хранения запусков у наших orphan jobRequest:")
+            for e in self.orphan_requests_expires:
+                detail = f"ОШИБКА: {e['error']}" if e.get("error") else e["action"]
+                lines.append(f"    {e['name']} (id={e['id']}): {detail}")
 
         if self.deleted:
             lines.append("\n--- Удалено в этом прогоне ---")

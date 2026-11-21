@@ -1,0 +1,32 @@
+{
+  "filter": "and(eq(jobRequest.properties.managedBy,'deploy_job'),lt(creationTimeStamp,'2026-09-01T00:00:00.000Z'),not(in(state,'pending','running')))",
+  "note": "GET-only проверка составной сортировки, 2026-11-21",
+  "results": {
+    "bogusField:ascending": {
+      "count": null,
+      "creationTimeStamps": [],
+      "error": "Property bogusField not found.",
+      "status": 400
+    },
+    "creationTimeStamp:ascending": {
+      "count": 3,
+      "creationTimeStamps": [
+        "2026-08-27T00:00:00.948Z",
+        "2026-08-28T00:00:00.958Z",
+        "2026-08-29T00:00:01.019Z"
+      ],
+      "error": null,
+      "status": 200
+    },
+    "creationTimeStamp:ascending,id:ascending": {
+      "count": 3,
+      "creationTimeStamps": [
+        "2026-08-27T00:00:00.948Z",
+        "2026-08-28T00:00:00.958Z",
+        "2026-08-29T00:00:01.019Z"
+      ],
+      "error": null,
+      "status": 200
+    }
+  }
+}

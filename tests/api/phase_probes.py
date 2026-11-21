@@ -8,6 +8,8 @@ jobRequest с меткой managedBy=amldeploy_probe, запуски; всё у�
   P4  PUT Compute -> casl на месте
   P5  expiresAfter: PUT на существующий jobRequest, срок у запуска и файла лога, удаление после истечения;
       PUT expirationTimeStamp файлу лога (запасной вариант housekeeping)
+  P6  ручной DELETE запуска — удаляется ли лог; фильтры/сортировка/пагинация /jobExecution/jobs
+      (только чтение чужого; удаляются только свои запуски)  -> --only p6
 
 Ответы пишутся в --out (по умолчанию tests/fixtures/viya35/probes), сводка — в stdout.
 
@@ -34,7 +36,7 @@ SERVER = "cas-aml3-default"
 CASL_OK = 'session server;\nprint "probe ok";\n'
 CASL_NO_SESSION = 'print "probe without session";\ntableExists result=r / caslib="Public" name="NO_SUCH";\nprint r;\n'
 
-state = {"out": None, "client": None, "requests": [], "jobs": []}
+state = {"out": None, "client": None, "requests": [], "jobs": [], "files": []}
 
 
 def req(method, uri, body=None, etag=None, params=None, accept="application/json, application/vnd.sas.error+json",
@@ -219,6 +221,124 @@ def p5(folder_uri, uid, wait_min):
     print(f"P5 итог: за {wait_min} мин запуск/лог не удалены (см. статусы выше)")
 
 
+def _coll_summary(st, data, own_ids=()):
+    """Сводка ответа коллекции без чужих данных: статус, count, ключи элементов, id только своих."""
+    if not isinstance(data, dict) or st >= 300:
+        msg = data.get("message") if isinstance(data, dict) else str(data)[:300]
+        return {"status": st, "error": msg, "errorCode": data.get("errorCode") if isinstance(data, dict) else None}
+    items = data.get("items") or []
+    return {"status": st, "count": data.get("count"), "start": data.get("start"), "limit": data.get("limit"),
+            "n_items": len(items), "item_keys": sorted(items[0].keys()) if items else [],
+            "embedded_jobRequest": bool(items and isinstance(items[0].get("jobRequest"), dict)),
+            "own_ids": [i.get("id") for i in items if i.get("id") in own_ids],
+            "creationTimeStamps": [i.get("creationTimeStamp") for i in items][:20],
+            "states": [i.get("state") for i in items][:20],
+            "next_link": next((lk.get("uri") for lk in data.get("links") or [] if lk.get("rel") == "next"), None)}
+
+
+def p6(folder_uri, uid):
+    print("\n=== P6 ручной DELETE запуска и лог; фильтры /jobExecution/jobs")
+    st, created, _ = req("POST", "/jobDefinitions/definitions",
+                         casl_def(f"p6_{uid}", [param("serverId", "CHARACTER", SERVER)]), params={"parentFolderUri": folder_uri})
+    def_uri = f"/jobDefinitions/definitions/{created['id']}"
+    st, jr, _ = req("POST", "/jobExecution/jobRequests", {
+        "name": f"p6_{uid}", "jobDefinitionUri": def_uri,
+        "properties": [{"name": "managedBy", "value": MANAGED}, {"name": "jobKey", "value": f"PROBE/p6_{uid}"}]})
+    state["requests"].append(jr["id"])
+    jr_uri = f"/jobExecution/jobRequests/{jr['id']}"
+    jobs = []
+    for _ in range(3):
+        st, job, _ = req("POST", f"{jr_uri}/jobs", {})
+        state["jobs"].append(job["id"])
+        job = wait_job(job["id"])
+        if job.get("logLocation"):
+            state["files"].append((job["logLocation"], job["id"]))
+        jobs.append(job)
+        time.sleep(1.5)  # разные creationTimeStamp
+    own = {j["id"] for j in jobs}
+    print("запуски:", [(j["id"], j.get("state"), j.get("creationTimeStamp")) for j in jobs])
+
+    # --- b) фильтры (сначала, пока все 3 запуска живы)
+    results = {}
+
+    def coll(tag, params):
+        st, data, _ = req("GET", "/jobExecution/jobs", params=params)
+        results[tag] = {"params": params, **_coll_summary(st, data, own)}
+        r = results[tag]
+        print(f"  {tag}: HTTP {st} count={r.get('count')} own={r.get('own_ids')} {r.get('error') or ''}")
+        return data
+
+    t_mid = jobs[1]["creationTimeStamp"]
+    coll("no_filter_limit1", {"limit": 1})
+    coll("lt_creation_mid", {"filter": f"and(lt(creationTimeStamp,'{t_mid}'),eq(jobRequest.id,'{jr['id']}'))", "limit": 10})
+    coll("lt_creation_only", {"filter": f"lt(creationTimeStamp,'2020-01-01T00:00:00.000Z')", "limit": 1})
+    coll("lt_creation_now", {"filter": f"lt(creationTimeStamp,'{t_mid}')", "limit": 1})
+    for tag, flt in (
+            ("eq_jobRequest_properties_managedBy", f"eq(jobRequest.properties.managedBy,'{MANAGED}')"),
+            ("eq_properties_managedBy", f"eq(properties.managedBy,'{MANAGED}')"),
+            ("eq_jobRequest_id", f"eq(jobRequest.id,'{jr['id']}')"),
+            ("eq_jobRequest_name", f"eq(jobRequest.name,'p6_{uid}')"),
+            ("eq_jobRequestId", f"eq(jobRequestId,'{jr['id']}')"),
+            ("eq_jobRequestUri", f"eq(jobRequestUri,'{jr_uri}')"),
+            ("eq_jobRequest_jobDefinitionUri", f"eq(jobRequest.jobDefinitionUri,'{def_uri}')"),
+            ("eq_jobDefinitionUri", f"eq(jobDefinitionUri,'{def_uri}')"),
+            ("eq_createdBy", f"eq(createdBy,'{jobs[0].get('createdBy')}')"),
+            ("eq_state", "eq(state,'completed')"),
+            ("in_state", "in(state,'pending','running')"),
+            ("eq_id", f"eq(id,'{jobs[0]['id']}')"),
+    ):
+        coll(tag, {"filter": flt, "limit": 10 if "managedBy" in tag or "jobRequest" in tag or tag == "eq_id" else 1})
+    coll("sort_asc_limit2", {"sortBy": "creationTimeStamp:ascending", "limit": 2,
+                             "filter": f"eq(jobRequest.id,'{jr['id']}')"})
+    coll("sort_desc_limit2", {"sortBy": "creationTimeStamp:descending", "limit": 2,
+                              "filter": f"eq(jobRequest.id,'{jr['id']}')"})
+    coll("page_start1_limit1", {"sortBy": "creationTimeStamp:ascending", "start": 1, "limit": 1,
+                                "filter": f"eq(jobRequest.id,'{jr['id']}')"})
+    coll("sort_global_asc_limit1", {"sortBy": "creationTimeStamp:ascending", "limit": 1})
+    t_last = jobs[2]["creationTimeStamp"]
+    cleanup_flt = (f"and(eq(jobRequest.properties.managedBy,'{MANAGED}'),lt(creationTimeStamp,'{t_last}'),"
+                   "not(in(state,'pending','running')))")
+    page = coll("cleanup_filter_asc_limit1", {"filter": cleanup_flt, "sortBy": "creationTimeStamp:ascending", "limit": 1})
+    save("p6_jobs_page", page)  # сырая страница коллекции (только наш запуск) — фикстура для unit-тестов
+    coll("cleanup_filter_start1", {"filter": cleanup_flt, "sortBy": "creationTimeStamp:ascending", "start": 1, "limit": 1})
+    coll("terminal_states_in", {"filter": f"and(eq(jobRequest.id,'{jr['id']}'),in(state,'completed','failed','canceled'))",
+                                "limit": 10})
+    coll("count_deploy_job_running", {"filter": "and(eq(jobRequest.properties.managedBy,'deploy_job'),"
+                                                "in(state,'pending','running'))", "limit": 1})
+    coll("count_deploy_job_before_2026-09-01", {
+        "filter": "and(eq(jobRequest.properties.managedBy,'deploy_job'),lt(creationTimeStamp,'2026-09-01T00:00:00.000Z'),"
+                  "not(in(state,'pending','running')))", "limit": 1})
+    for tag, flt in (("count_deploy_job_jobRequest_properties", "eq(jobRequest.properties.managedBy,'deploy_job')"),
+                     ("count_deploy_job_properties", "eq(properties.managedBy,'deploy_job')")):
+        coll(tag, {"filter": flt, "limit": 1})
+    # если фильтр по встроенной метке не работает — сколько у нас jobRequest с меткой deploy_job
+    st, d, _ = req("GET", "/jobExecution/jobRequests", params={"filter": "eq(properties.managedBy,'deploy_job')", "limit": 50})
+    results["jobRequests_deploy_job"] = {"status": st, "count": d.get("count") if isinstance(d, dict) else None,
+                                         "ids": [i["id"] for i in (d.get("items") or [])] if isinstance(d, dict) else []}
+    for rid in results["jobRequests_deploy_job"]["ids"]:
+        coll(f"count_deploy_job_by_jr_{rid[:8]}", {"filter": f"eq(jobRequest.id,'{rid}')", "limit": 1})
+    save("p6_filters", results)
+
+    # --- a) ручной DELETE запуска -> лог?
+    victim = jobs[0]
+    loc = victim.get("logLocation")
+    sl0, logf, _ = req("GET", loc) if loc else (None, None, None)
+    st_del, del_body, _ = req("DELETE", f"/jobExecution/jobs/{victim['id']}")
+    checks = []
+    for delay in (0, 5, 30, 90):
+        time.sleep(delay)
+        sj, _, _ = req("GET", f"/jobExecution/jobs/{victim['id']}")
+        sl, _, _ = req("GET", loc) if loc else (None, None, None)
+        checks.append({"after_s": delay, "job_status": sj, "log_status": sl})
+        print(f"  после DELETE (+{delay}s): запуск HTTP {sj}, лог HTTP {sl}")
+        if sl == 404:
+            break
+    save("p6_delete_job", {"job": strip(victim), "log_file_before": strip(logf), "log_status_before": sl0,
+                           "delete_status": st_del, "delete_body": del_body if st_del >= 300 else None,
+                           "checks": checks})
+    print("P6a итог:", "лог удалён вместе с запуском" if checks[-1]["log_status"] == 404 else "ЛОГ ОСТАЛСЯ")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--env-file", required=True)
@@ -243,6 +363,10 @@ def main():
     finally:
         for job_id in state["jobs"]:
             req("DELETE", f"/jobExecution/jobs/{job_id}")
+        for loc, job_id in state["files"]:  # логи своих запусков, если остались (только с parentUri = наш запуск)
+            sl, f, _ = req("GET", loc)
+            if sl == 200 and isinstance(f, dict) and f.get("parentUri") == f"/jobExecution/jobs/{job_id}":
+                req("DELETE", loc)
         for rid in state["requests"]:
             client.delete(f"/jobExecution/jobRequests/{rid}")
         folder = folders.get_folder_by_path(client, root_path)
