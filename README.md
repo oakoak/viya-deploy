@@ -28,7 +28,13 @@ pip install -r requirements-dev.txt   # pytest + requests-mock
    ```
 
    Если менялись зависимости, повторите команду.
-2. Скопируйте каталог инструмента (`bin/`, `src/`, `requirements.txt`, `wheels/`) на сервер, например в `/opt/viya-deploy/tool/`.
+2. Выгрузите из git только то, что нужно для работы инструмента, и скопируйте на сервер вместе с `wheels/`, например в `/opt/viya-deploy/tool/`:
+
+   ```bash
+   git archive --format=tar.gz --prefix=viya-deploy/ -o viya-deploy.tar.gz <тег или ветка>
+   ```
+
+   В архив попадают только `bin/`, `src/`, `pyproject.toml`, `requirements.txt`, `README.md`. Документация, планы, тесты и примеры исключены правилами `export-ignore` в `.gitattributes`. Если в архив нужно добавить или убрать каталог, правьте `.gitattributes`. Команда берёт закоммиченное состояние, а не рабочую копию.
 3. Один раз выполните bootstrap, указав корень `custom_config` — рабочий каталог, где будут лежать env-файл, `build/`, `current` и `logs/`:
 
    ```bash
