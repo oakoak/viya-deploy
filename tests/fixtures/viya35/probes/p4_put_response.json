@@ -1,0 +1,25 @@
+{
+  "body": {
+    "code": "session server;\nprint \"probe ok\";\n",
+    "createdBy": "admin_aml3",
+    "creationTimeStamp": "2026-11-21T09:21:32.714Z",
+    "id": "e4faec60-ce23-4fd7-add1-e229a0f29dd1",
+    "modifiedBy": "admin_aml3",
+    "modifiedTimeStamp": "2026-11-21T09:21:33.331Z",
+    "name": "p4_8769af91",
+    "parameters": [
+      {
+        "defaultValue": "cas-aml3-default",
+        "label": "serverId",
+        "name": "serverId",
+        "required": false,
+        "type": "CHARACTER",
+        "version": 1
+      }
+    ],
+    "properties": [],
+    "type": "casl",
+    "version": 2
+  },
+  "status": 200
+}

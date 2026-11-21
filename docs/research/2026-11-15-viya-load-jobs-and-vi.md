@@ -180,6 +180,21 @@ cas _amld terminate;
 
 Не проверено: запуск по расписанию (scheduler → jobRequest), вид лога в Environment Manager → Jobs → Monitoring, append, поведение читателей VA во время drop+promote.
 
+### 9. Пробы P1–P5 на aml3 (2026-11-21)
+
+Скрипт `tests/api/phase_probes.py`, ответы в `tests/fixtures/viya35/probes/`. Всё **[стенд]**, стенд очищен.
+
+- **P1. `properties` у job definition хранятся.** POST с `properties` → GET возвращает их как список `{name, value}`. PUT с ETag добавил третье свойство, `version` → 2. Фильтр `eq(properties.managedBy,'…')` по `/jobDefinitions/definitions` работает. Метку load-джоба кладём в `properties`; запасной параметр `_amldeploy` не нужен.
+- **P2. Параметры casl-определения сервер возвращает без изменений:** тип, `defaultValue` у NUMERIC (`"1"`), `label`, `required`, `version` — как отправили; `code` совпадает. Единственная особенность: при отсутствии `description` возвращается `null`. Загрузчик уже ставит `""`, но для генерируемого payload это тоже нужно делать явно.
+- **P3. Без `serverId` casl-джоб не запускается.** Ошибка 19050 `GettingCasMgmtException`, «Check that a valid server id was used», и с `session server;` в коде, и без. Параметр обязателен, порядок выбора — по плану: `VIYA_CAS_SERVER` → единственный сервер из `/casManagement/servers` → ошибка.
+- **P4. PUT меняет тип Compute → casl на месте:** id тот же, после смены запуск `completed`. Переход джоба с `code:` на `load:` делается обновлением, без delete+create.
+- **P5. `expiresAfter` работает, лог удаляется вместе с запуском.**
+  - PUT jobRequest с `expiresAfter=PT2M` на месте: id тот же.
+  - Запуск через `POST /jobRequests/{id}/jobs` (как у scheduler) получил `expirationTimeStamp` = `endTimeStamp` + 2 мин.
+  - Файл лога (`…-results.log`) **своего** `expirationTimeStamp` не получает, но у него `parentUri=/jobExecution/jobs/{id}`.
+  - Через ~1 мин после истечения и запуск, и лог отдают 404: удалены автоматически.
+  - Запасной вариант тоже проверен: `PUT /files/files/{id}` (`application/vnd.sas.file+json`, ETag) с `expirationTimeStamp` проставляет срок файлу лога.
+
 ---
 
 ## B. Импорт и экспорт конфигурации SAS Visual Investigator (кратко)
