@@ -36,11 +36,15 @@ class Report:
         self.takeovers = []
         # отчёты и файлы: [{kind: report|file, path (папка от root_folder_path), name, action, error?, note?}]
         self.content = []
-        # отчёты/файлы в managed_folders, которых нет в сборке: folder -> [{kind, name, uri, createdBy, ...}]
+        # отчёты/файлы под root_folder_path, которых нет в сборке: folder -> [{kind, name, uri, createdBy, ...}]
         self.content_unexpected = {}
-        # отчёты/файлы, которые шаг content видит, но не удаляет: ярлыки, служебные файлы джобов (typeDefName),
-        # содержимое папок модулей джобов вне managed_folders: folder -> [{kind, name, uri, reason, ...}]
+        # отчёты/файлы, которые шаг content видит, но не удаляет никогда: ярлыки, служебные файлы джобов
+        # (typeDefName): folder -> [{kind, name, uri, reason, ...}]
         self.content_kept = {}
+        # папки под root_folder_path, которых нет в сборке (не удаляются; верхний уровень каждой ветки)
+        self.content_folders_not_in_build = []
+        # почему уборка отчётов и файлов не выполнялась (нет дерева content/) — только анализ
+        self.content_cleanup_skipped = None
         # почему действия над сиротами (срок хранения, удаление) не выполнялись — только анализ
         self.orphans_skipped = None
 
@@ -135,6 +139,12 @@ class Report:
         if members:
             self.content_kept.setdefault(folder, []).extend(members)
 
+    def set_content_folders_not_in_build(self, folders):
+        self.content_folders_not_in_build = list(folders)
+
+    def set_content_cleanup_skipped(self, reason):
+        self.content_cleanup_skipped = reason
+
     def set_orphans_skipped(self, reason):
         self.orphans_skipped = reason
 
@@ -155,6 +165,8 @@ class Report:
             "content": self.content,
             "content_unexpected": self.content_unexpected,
             "content_kept": self.content_kept,
+            "content_folders_not_in_build": self.content_folders_not_in_build,
+            "content_cleanup_skipped": self.content_cleanup_skipped,
             "orphans_skipped": self.orphans_skipped,
         }
 
@@ -228,7 +240,8 @@ class Report:
         return "\n".join(lines)
 
     def _content_lines(self):
-        if not self.content and not self.content_unexpected and not self.content_kept:
+        if not (self.content or self.content_unexpected or self.content_kept or self.content_folders_not_in_build
+                or self.content_cleanup_skipped):
             return []
         lines = ["\n--- Отчёты и файлы ---"]
         for c in self.content:
@@ -238,8 +251,12 @@ class Report:
                 line += f" ({c['note']})"
             lines.append(line)
         for folder, members in self.content_unexpected.items():
-            lines.append(f"  лишние в управляемой папке {folder or '/'} (удаляются только с --allow-delete): "
+            lines.append(f"  лишние в папке {folder or '/'} (удаляются только с --allow-delete): "
                          f"{[m['kind'] + ' ' + m['name'] for m in members]}")
+        if self.content_folders_not_in_build:
+            lines.append(f"  папки, которых нет в сборке (не удаляются): {self.content_folders_not_in_build}")
+        if self.content_cleanup_skipped:
+            lines.append(f"  {self.content_cleanup_skipped}")
         for folder, members in self.content_kept.items():
             lines.append(f"  не удаляются в папке {folder or '/'}:")
             for m in members:

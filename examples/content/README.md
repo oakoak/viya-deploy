@@ -3,7 +3,7 @@
 Раскладка репозитория контента с отчётами VA, файлами SAS Content и джобами в виде каталогов:
 
 ```
-deploy.yaml                                  проектный конфиг: root_folder_path, managed_folders
+deploy.yaml                                  проектный конфиг: root_folder_path
 content/                                     зеркало SAS Content от root_folder_path (/Public/Example)
   Reports/Example.report/content.json        отчёт «Example» — content отчёта как есть
   Reports/Client report.report/report.yaml   name: "Client's report" — имя, неудобное для каталога
@@ -21,8 +21,9 @@ content/                                     зеркало SAS Content от roo
 caslib `Public`, таблица `ZZ_EXAMPLE`) между средами не подменяется. На целевой среде такая таблица должна
 существовать, иначе отчёт откроется с ошибкой источника.
 
-`managed_folders: [Reports]` — `deploy --allow-delete` удалит в `/Public/Example/Reports` отчёты и файлы,
-которых нет в сборке. В `Reports/data` и в соседних папках ничего не удаляется, служебные файлы джобов
-(формы, подсказки) не удаляются никогда.
+Всё содержимое `/Public/Example` управляется сборкой: `deploy --allow-delete` удалит отчёты и файлы, которых
+нет в сборке, во всём дереве под `/Public/Example` (в `Reports`, `Reports/data`, `ETL` и любых других подпапках).
+Папки не удаляются; служебные файлы джобов (формы, подсказки) и ярлыки не удаляются никогда. Соседние папки вне
+`/Public/Example` не трогаются.
 
 Формат дерева и правила — в README корня репозитория, раздел «Отчёты, файлы и джобы: дерево content/».

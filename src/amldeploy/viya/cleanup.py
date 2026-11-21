@@ -1,9 +1,9 @@
 """Лишние файлы/папки внутри папок SAS Content, которыми мы управляем (root_folder_path/модуль).
 
-С фазы 2 отчёты и файлы здесь не считаются: ими владеет шаг content (viya/content.py) и только в
-managed_folders из deploy.yaml; в папках модулей вне managed_folders они только показываются в отчёте
-(content_kept), не удаляются — до фазы 2 (v2) --allow-delete удалял их здесь как лишние. Служебные файлы джобов (typeDefName) не считаются никогда. Наши объекты из
-дерева content/ в той же папке передаются в expected_names."""
+С фазы 2 отчёты и файлы здесь не считаются: ими владеет шаг content (viya/content.py), который убирает их во
+всём дереве под root_folder_path, включая папки модулей (без дерева content/ в сборке — только анализ). Служебные
+файлы джобов (typeDefName) не считаются никогда. Наши объекты из дерева content/ в той же папке передаются в
+expected_names."""
 from amldeploy.viya import folders
 
 # типы, которыми владеет шаг content (viya/content.py), а не cleanup модулей джобов

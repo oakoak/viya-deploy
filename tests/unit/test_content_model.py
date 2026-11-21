@@ -1,5 +1,5 @@
 """
-Фаза 2: deploy.yaml (root_folder_path, content_dir, managed_folders), сведение jobs-конфига и дерева content/
+Фаза 2: deploy.yaml (root_folder_path, content_dir), сведение jobs-конфига и дерева content/
 в одну модель, запрет короткого пути /My Folder, build и release --dry-run с деревом content/.
 """
 import os
@@ -32,7 +32,6 @@ DEPLOY = """\
 project: p
 content_dirs: [content, jobs]
 root_folder_path: /Env/Proj
-managed_folders: [Reports, Reports/data]
 default_timezone: UTC
 """
 
@@ -44,14 +43,12 @@ def test_deploy_yaml_content_keys():
     p = project_config.load_text(DEPLOY)
     assert p.root_folder_path == "/Env/Proj"
     assert p.content_dir == "content"
-    assert p.managed_folders == ["Reports", "Reports/data"]
 
 
 def test_defaults_without_content_keys():
     p = project_config.load_text("project: p\n")
     assert p.root_folder_path is None
     assert p.content_dir == "content"
-    assert p.managed_folders == []
     assert p.content_root("/b") is None            # content не в content_dirs -> дерева нет
     p = project_config.load_text("content_dirs: [content]\n")
     assert p.content_root("/b") == os.path.join("/b", "content")
@@ -67,11 +64,6 @@ def test_content_only_project_does_not_need_jobs_config_in_content_dirs():
     ("root_folder_path: ''\n", "root_folder_path"),
     ("root_folder_path: /My Folder/x\n", "/Users/<user>/My Folder"),
     ("root_folder_path: /My Folder\n", "/Users/<user>/My Folder"),
-    ("managed_folders: [/Env/x]\n", "managed_folders"),
-    ("managed_folders: ['/My Folder/x']\n", "/Users/<user>/My Folder"),
-    ("managed_folders: [a/../b]\n", "managed_folders"),
-    ("managed_folders: [a, a]\n", "managed_folders"),
-    ("managed_folders: a\n", "managed_folders"),
     ("content_dirs: [jobs]\ncontent_dir: content\n", "content_dir"),
     ("content_dir: /abs\n", "content_dir"),
 ])
@@ -122,7 +114,7 @@ def test_content_jobs_merge_into_modules(tmp_path):
     # те же дефолты, что у jobs-конфига
     assert b_job == {"name": "b", "description": "B", "code": "%put b;", "type": "Compute", "parameters": []}
     assert m.root_folder_path == "/Env/Proj"
-    assert m.managed_folders == ["Reports", "Reports/data"]
+    assert m.build_folders() == {"", "ETL", "NEW", "NEW/Sub"}
 
 
 def test_same_job_in_both_sources_is_error(tmp_path):
@@ -183,7 +175,7 @@ def test_v2_build_without_deploy_yaml_unchanged(tmp_path):
     write_tree(b, {"jobs/config.yaml": JOBS_V3.replace("version: 3", "version: 2"),
                    "content/R/x.report/content.json": "{}"})   # content не в legacy content_dirs
     m = _load(b)
-    assert m.content is None and m.managed_folders == []
+    assert m.content is None
 
 
 # --------------------------------------------------------------------------- build / release --dry-run
@@ -252,7 +244,7 @@ def test_cleanup_history_warns_about_content_job_retention(tmp_path):
 def test_example_content_project_loads():
     example = os.path.join(os.path.dirname(__file__), "..", "..", "examples", "content")
     m = _load(example)
-    assert m.root_folder_path == "/Public/Example" and m.managed_folders == ["Reports"]
+    assert m.root_folder_path == "/Public/Example"
     assert sorted(r.name for r in m.content.reports) == ["Client's report", "Example"]
     assert [(f.folder, f.name, f.content_type) for f in m.content.files] == [("Reports/data", "limits.csv", "text/csv")]
     assert [(mod["folder_name"], [j["name"] for j in mod["jobs"]]) for mod in m.config["modules"]] == [("ETL", ["hello"])]
@@ -261,26 +253,41 @@ def test_example_content_project_loads():
 # --------------------------------------------------------------------------- ревью кода фазы 2 (1, 4, 7, 12)
 
 
-@pytest.mark.parametrize("deploy, content", [
-    (DEPLOY.replace("content_dirs: [content, jobs]", "content_dirs: [jobs]"), {"Reports/a.csv": "1"}),
-    (DEPLOY, {".gitkeep": ""}),
-])
-def test_1_build_managed_folders_without_content_tree_is_error(tmp_path, deploy, content):
+def test_managed_folders_key_removed_with_hint():
+    """Ключ managed_folders убран (решение владельца 2026-11-21): теперь это неизвестный ключ с подсказкой."""
+    with pytest.raises(ProjectConfigError, match=r"неизвестные ключи: managed_folders.*root_folder_path"):
+        project_config.load_text("managed_folders: [Reports]\n")
+
+
+def _commit(tmp_path, deploy, content):
     repo = str(tmp_path / "repo")
     write_tree(repo, dict({"deploy.yaml": deploy, "jobs/config.yaml": JOBS_V3},
                           **{"content/" + k: v for k, v in content.items()}))
     for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
                  ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "c"]):
         _git(repo, *args)
-    with pytest.raises(RuntimeError, match="managed_folders"):
+    return repo
+
+
+def test_build_without_content_tree_is_ok_when_content_dir_is_default(tmp_path):
+    repo = _commit(tmp_path, DEPLOY, {".gitkeep": ""})
+    build.run_build(repo, build_name="b1", out_dir=str(tmp_path / "out"), log=_quiet)
+    b = _build(tmp_path, content={".gitkeep": ""})
+    assert _load(b).content is None
+
+
+@pytest.mark.parametrize("content", [{".gitkeep": ""}, {}])
+def test_build_explicit_content_dir_without_tree_is_error(tmp_path, content):
+    deploy = DEPLOY + "content_dir: content\n"
+    repo = _commit(tmp_path, deploy, content)
+    with pytest.raises(RuntimeError, match="content_dir"):
         build.run_build(repo, build_name="b1", out_dir=str(tmp_path / "out"), log=_quiet)
     assert not os.path.exists(str(tmp_path / "out"))
 
 
-def test_1_load_managed_folders_without_content_tree_is_error(tmp_path):
-    b = _build(tmp_path, deploy=DEPLOY.replace("content_dirs: [content, jobs]", "content_dirs: [jobs]"),
-               content={"Reports/a.csv": "1"})
-    with pytest.raises(RuntimeError, match="managed_folders"):
+def test_load_explicit_content_dir_without_tree_is_error(tmp_path):
+    b = _build(tmp_path, deploy=DEPLOY + "content_dir: content\n", content={".gitkeep": ""})
+    with pytest.raises(RuntimeError, match="content_dir.*задан явно"):
         _load(b)
 
 

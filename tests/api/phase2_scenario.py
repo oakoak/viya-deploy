@@ -1,8 +1,9 @@
 """
 Api-сценарий фазы 2 (отчёты VA и файлы SAS Content из дерева content/) на dev-стенде Viya 3.5. ПИШЕТ в Viya,
-только scratch: SAS Content /Environment/__aml_deploy_tests_<uid> (подпапки Reports — управляемая, Other —
-соседняя неуправляемая, Probe — для пробы нормализации). Чужие объекты стенда не трогаются. Шаг s8 удаляет всё
-своё и проверяет. Агент-исполнитель фазы этот сценарий НЕ запускал — его запускает оркестратор/владелец.
+только scratch: SAS Content /Environment/__aml_deploy_tests_<uid>. Внутри scratch: Project — root_folder_path
+проекта (всё под ним управляется сборкой, решение владельца 2026-11-21), Other — соседняя папка вне корня
+проекта (чужой отчёт), Probe — для пробы нормализации (тоже вне корня). Чужие объекты стенда не трогаются. Шаг s8
+удаляет весь scratch и проверяет. Агент-исполнитель фазы этот сценарий НЕ запускал — его запускает оркестратор/владелец.
 
 Инструмент запускается как настоящий CLI (`python -m amldeploy` через runpy) в подпроцессе; в подпроцессе
 requests.Session.request обёрнут счётчиком: каждый HTTP-запрос (метод, путь, код) пишется в jsonl, так
@@ -10,18 +11,20 @@ requests.Session.request обёрнут счётчиком: каждый HTTP-з
 сценария (функции amldeploy.viya.content + прямые запросы), чтобы вклиниться между GET и PUT.
 
 Шаги:
-  setup  scratch-корень, рабочий каталог, сборка с content/ (deploy.yaml: managed_folders [Reports])
+  setup  scratch-корень, рабочий каталог, сборка с content/ (deploy.yaml: root_folder_path <scratch>/Project)
   s1     dry-run (0 изменений, папки не созданы), затем деплой отчётов и CSV -> create; проверка имён, типов
   s2     ещё 2 деплоя -> 0 изменяющих запросов, всё skipped
   s3     меняем отчёт и CSV -> update (If-Match), затем повтор -> 0 изменений
   s4     412: параллельная правка между GET и PUT (отчёт и файл); правка «тем же содержимым» -> skipped;
          информационно: PUT content без If-Match у существующего отчёта (ждём 428)
-  s5     чужой отчёт в неуправляемой соседней папке Other не трогается (деплой с --allow-delete)
-  s6     --allow-delete удаляет только наше: лишние отчёт и файл в Reports -> удалены; служебный файл джоба
-         (typeDefName=file_jobForm) в Reports и чужой отчёт в Other -> целы; сначала --dry-run
+  s5     чужой отчёт в <scratch>/Other (вне корня проекта) не трогается (деплой с --allow-delete)
+  s6     --allow-delete убирает всё дерево под корнем: лишние отчёт и файл во вложенной подпапке Reports/Sub
+         (она есть в сборке) и в папке Stray (её нет в сборке) -> удалены, сами папки целы, Stray — в
+         content_folders_not_in_build; служебный файл джоба (typeDefName=file_jobForm) в Reports и чужой отчёт в
+         Other -> целы; сначала --dry-run
   s7     нормализация: PUT content -> GET content (дважды), какие поля сервер меняет; совпадает ли
          normalize(PUT) с normalize(GET), хватает ли content.REPORT_VOLATILE_KEYS
-  s8     очистка и проверка
+  s8     очистка всего scratch и проверка
 
 Рабочий каталог (сборка, custom_config, отчёты) — вне репозитория, по умолчанию /tmp/p2scen:
     python3 tests/api/phase2_scenario.py --env-file tests/aml-deploy.local.env --insecure setup
@@ -232,6 +235,10 @@ def run_cli(tag, *cli_args):
                 + (f" note={c['note']}" if c.get("note") else "") + (f" ERROR={c['error']}" if c.get("error") else ""))
         if report.get("content_unexpected"):
             out("  лишние: " + jdump(report["content_unexpected"]))
+        if report.get("content_folders_not_in_build"):
+            out("  папки не из сборки: " + jdump(report["content_folders_not_in_build"]))
+        if report.get("content_cleanup_skipped"):
+            out("  уборка пропущена: " + report["content_cleanup_skipped"])
         for d in report.get("would_delete") or []:
             out(f"  would_delete: {d}")
         for d in report.get("deleted") or []:
@@ -256,14 +263,15 @@ def folder_uri(path):
     return folders.find_folder_uri(client(), path)
 
 
-def member(folder_rel, kind, name):
+def member(folder_rel, kind, name, base=None):
+    """folder_rel — от base (по умолчанию корень проекта root_path)."""
     from amldeploy.viya import content
-    furi = folder_uri(f"{S['root_path']}/{folder_rel}")
+    furi = folder_uri(f"{base or S['root_path']}/{folder_rel}")
     return content.find_member(client(), furi, kind, name) if furi else None
 
 
-def report_state(folder_rel, name):
-    m = member(folder_rel, "report", name)
+def report_state(folder_rel, name, base=None):
+    m = member(folder_rel, "report", name, base=base)
     if not m:
         return None
     st, body, h = req("GET", f"{m['uri']}/content", accept=REPORT_CONTENT_MEDIA)
@@ -284,13 +292,30 @@ def file_state(folder_rel, name):
             "data": data if isinstance(data, (bytes, str)) else json.dumps(data)}
 
 
-def create_report_direct(folder_rel, name, label):
-    """Чужой/лишний отчёт, созданный мимо инструмента (POST + PUT content)."""
+def ensure_folder(path):
+    """uri папки по абсолютному пути; недостающие уровни создаются (только внутри scratch)."""
     from amldeploy.viya import folders
-    root = folder_uri(S["root_path"])
-    furi = folder_uri(f"{S['root_path']}/{folder_rel}") or folders.create_subfolder(client(), root, folder_rel)["id"]
-    if not furi.startswith("/folders/"):
-        furi = f"/folders/folders/{furi}"
+    assert path.startswith(S["scratch"] + "/"), path
+    return folders.ensure_folder_path(client(), path, log=lambda *a: None)
+
+
+def create_file_direct(folder_rel, name, data, content_type, type_def=None, base=None):
+    """Файл, созданный мимо инструмента (POST /files/files); type_def — typeDefName (служебный файл джоба)."""
+    furi = ensure_folder(f"{base or S['root_path']}/{folder_rel}")
+    params = {"parentFolderUri": furi}
+    if type_def:
+        params["typeDefName"] = type_def
+    st, f, _ = req("POST", "/files/files", data=data, params=params, content_type=content_type,
+                   headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    out(f"  POST файла '{name}' в {folder_rel}" + (f" (typeDefName={type_def})" if type_def else "")
+        + f": HTTP {st} {f.get('id') if isinstance(f, dict) else f}")
+    return f.get("id") if isinstance(f, dict) else None
+
+
+def create_report_direct(folder_rel, name, label, base=None):
+    """Чужой/лишний отчёт, созданный мимо инструмента (POST + PUT content). folder_rel — от base (по умолчанию
+    корень проекта root_path)."""
+    furi = ensure_folder(f"{base or S['root_path']}/{folder_rel}")
     st, rep, h = req("POST", "/reports/reports", body={"name": name}, params={"parentFolderUri": furi},
                      content_type=REPORT_MEDIA, accept=REPORT_MEDIA)
     out(f"  POST отчёта '{name}' в {folder_rel}: HTTP {st} id={rep.get('id') if isinstance(rep, dict) else rep}")
@@ -308,14 +333,15 @@ def create_report_direct(folder_rel, name, label):
 def step_setup():
     uid = uuid.uuid4().hex[:8]
     S.clear()
-    S.update({"uid": uid, "root_path": f"/Environment/__aml_deploy_tests_{uid}",
+    scratch = f"/Environment/__aml_deploy_tests_{uid}"
+    S.update({"uid": uid, "scratch": scratch, "root_path": f"{scratch}/Project",
               "managed_by": f"amldeploy_p2_{uid}", "cc": work("cc"), "checks": [], "direct": {}})
     S["build_dir"] = os.path.join(S["cc"], "build", "p2")
     os.makedirs(S["build_dir"], exist_ok=True)
     os.makedirs(work("out"), exist_ok=True)
     with open(os.path.join(S["build_dir"], "deploy.yaml"), "w", encoding="utf-8") as f:
         f.write(f"project: p2scen\ncontent_dirs: [content]\nroot_folder_path: {S['root_path']}\n"
-                f"managed_folders: [Reports]\nmanaged_by: {S['managed_by']}\ndefault_timezone: UTC\n")
+                f"managed_by: {S['managed_by']}\ndefault_timezone: UTC\n")
     link = os.path.join(S["cc"], "current")
     if os.path.islink(link):
         os.remove(link)
@@ -330,7 +356,7 @@ def step_s1():
     write_build()
     r = run_cli("s1_dryrun", "deploy", "--dry-run")
     check(r["rc"] == 0 and r["mutating"] == [], "dry-run: rc=0, 0 изменяющих запросов")
-    check(folder_uri(S["root_path"]) is None, "dry-run: scratch-папка не создана")
+    check(folder_uri(S["scratch"]) is None, "dry-run: scratch-папка не создана")
     check(set(actions(r).values()) == {"created"}, f"dry-run: всё created {actions(r)}")
     r = run_cli("s1_deploy", "deploy")
     check(r["rc"] == 0, "деплой: rc=0")
@@ -460,56 +486,75 @@ def step_s4():
     check(r["rc"] == 0, f"деплой после проб: {actions(r)}")
 
 
+def _other_state():
+    return report_state("Other", f"Foreign {S['uid']}", base=S["scratch"])
+
+
 def step_s5():
-    out("\n================ ШАГ 5: чужой отчёт в неуправляемой соседней папке Other")
-    rid = create_report_direct("Other", f"Foreign {S['uid']}", "foreign")
+    out("\n================ ШАГ 5: чужой отчёт в <scratch>/Other — вне корня проекта")
+    rid = create_report_direct("Other", f"Foreign {S['uid']}", "foreign", base=S["scratch"])
     S["direct"]["other_report"] = rid
     save_state()
-    before = report_state("Other", f"Foreign {S['uid']}")
+    before = _other_state()
     r = run_cli("s5_deploy_allow_delete", "deploy", "--allow-delete")
-    after = report_state("Other", f"Foreign {S['uid']}")
+    after = _other_state()
     check(r["rc"] == 0, "rc=0")
     check(after is not None and after["etag"] == before["etag"], "чужой отчёт в Other цел, ETag не изменился")
     check(not any("/reports/reports/" + rid in m["path"] for m in r["mutating"]), "к чужому отчёту изменяющих запросов нет")
 
 
+SUB_CSV = "p2_sub.csv"     # наш файл в Reports/Sub: делает вложенную подпапку частью сборки
+
+
 def step_s6():
-    out("\n================ ШАГ 6: --allow-delete удаляет только наше")
-    S["direct"]["extra_report"] = create_report_direct("Reports", f"P2 extra {S['uid']}", "extra")
-    furi = folder_uri(f"{S['root_path']}/Reports")
-    st, f1, _ = req("POST", "/files/files", data=b"extra", params={"parentFolderUri": furi},
-                    content_type="text/plain", headers={"Content-Disposition": 'attachment; filename="p2_extra.txt"'})
-    out(f"  лишний файл: HTTP {st} {f1.get('id') if isinstance(f1, dict) else f1}")
-    st, f2, _ = req("POST", "/files/files", data=b"<html></html>", params={"parentFolderUri": furi, "typeDefName": "file_jobForm"},
-                    content_type="text/html", headers={"Content-Disposition": 'attachment; filename="p2_job_form"'})
-    out(f"  служебный файл джоба (typeDefName=file_jobForm): HTTP {st} {f2.get('id') if isinstance(f2, dict) else f2}")
-    S["direct"]["extra_file"] = f1.get("id") if isinstance(f1, dict) else None
-    S["direct"]["typed_file"] = f2.get("id") if isinstance(f2, dict) else None
-    save_state()
+    out("\n================ ШАГ 6: --allow-delete убирает лишнее во всём дереве под корнем проекта")
     from amldeploy.viya import folders
+    uid = S["uid"]
+    # та же сборка, что после s4, плюс наш файл во вложенной подпапке Reports/Sub
+    write_build(report_label=f"P2 scenario {uid} v4", csv_tail=b"C;300\n",
+                extra={f"Reports/Sub/{SUB_CSV}": b"sub;1\n"})
+    d = S["direct"]
+    d["extra_sub_report"] = create_report_direct("Reports/Sub", f"P2 extra sub {uid}", "extra")
+    d["extra_sub_file"] = create_file_direct("Reports/Sub", "p2_extra_sub.txt", b"extra", "text/plain")
+    d["extra_stray_report"] = create_report_direct("Stray", f"P2 extra stray {uid}", "extra")
+    d["extra_stray_file"] = create_file_direct("Stray", "p2_extra_stray.txt", b"extra", "text/plain")
+    d["typed_file"] = create_file_direct("Reports", "p2_job_form", b"<html></html>", "text/html",
+                                         type_def="file_jobForm")
+    save_state()
+    furi = folder_uri(f"{S['root_path']}/Reports")
     listing = folders.get_folder_members(client(), furi)
     fields = ("name", "contentType", "typeDefName", "uri", "type")
     typed = [m for m in listing if m.get("name") == "p2_job_form"]
     out("  член папки служебного файла: " + jdump([{k: m.get(k) for k in fields} for m in typed]))
     check(bool(typed) and typed[0].get("typeDefName") == "file_jobForm", "typeDefName виден в members")
     # A0: файл, созданный POST без typeDefName — Files API, вероятно, сам ставит typeDefName="file"
-    plain = [m for m in listing if m.get("name") == "p2_extra.txt"]
+    sub_uri = folder_uri(f"{S['root_path']}/Reports/Sub")
+    plain = [m for m in folders.get_folder_members(client(), sub_uri) if m.get("name") == "p2_extra_sub.txt"]
     out("  член папки обычного файла (POST без typeDefName): " + jdump([{k: m.get(k) for k in fields} for m in plain]))
     check(bool(plain) and folders.is_plain_file(plain[0]),
-          f"p2_extra.txt — обычный файл (typeDefName нет или 'file'): {plain[0].get('typeDefName') if plain else None!r}")
+          f"p2_extra_sub.txt — обычный файл (typeDefName нет или 'file'): {plain[0].get('typeDefName') if plain else None!r}")
 
+    expected_wd = sorted([("file", "p2_extra_stray.txt"), ("file", "p2_extra_sub.txt"),
+                          ("report", f"P2 extra stray {uid}"), ("report", f"P2 extra sub {uid}")])
     r = run_cli("s6_dryrun", "deploy", "--allow-delete", "--dry-run")
-    wd = sorted((d["kind"], d["name"]) for d in r["report"].get("would_delete") or [])
-    check(r["mutating"] == [] and wd == [("file", "p2_extra.txt"), ("report", f"P2 extra {S['uid']}")],
-          f"dry-run: 0 изменений, будет удалено ровно наше лишнее: {wd}")
+    wd = sorted((x["kind"], x["name"]) for x in r["report"].get("would_delete") or [])
+    check(r["mutating"] == [] and wd == expected_wd, f"dry-run: 0 изменений, будет удалено ровно лишнее: {wd}")
+    check(r["report"].get("content_folders_not_in_build") == ["Stray"],
+          f"dry-run: папка Stray — «нет в сборке»: {r['report'].get('content_folders_not_in_build')}")
     r = run_cli("s6_deploy", "deploy", "--allow-delete")
     dels = sorted(m["path"] for m in r["mutating"] if m["method"] == "DELETE")
-    check(dels == sorted([f"/files/files/{S['direct']['extra_file']}", f"/reports/reports/{S['direct']['extra_report']}"]),
-          f"DELETE только лишних: {dels} (A6)")
+    check(dels == sorted([f"/files/files/{d['extra_sub_file']}", f"/reports/reports/{d['extra_sub_report']}",
+                          f"/files/files/{d['extra_stray_file']}", f"/reports/reports/{d['extra_stray_report']}"]),
+          f"DELETE только лишних (Reports/Sub и Stray): {dels} (A6)")
+    check(not any(p.startswith("/folders/") for p in dels), "папки не удаляются")
+    sub_names = [m.get("name") for m in folders.get_folder_members(client(), sub_uri)]
+    stray_uri = folder_uri(f"{S['root_path']}/Stray")
+    stray_names = [m.get("name") for m in folders.get_folder_members(client(), stray_uri)] if stray_uri else None
+    check(sub_names == [SUB_CSV], f"в Reports/Sub остался только наш файл из сборки: {sub_names}")
+    check(stray_names == [], f"папка Stray цела и пуста: {stray_names}")
     names = [m.get("name") for m in folders.get_folder_members(client(), furi)]
-    check("p2_extra.txt" not in names and f"P2 extra {S['uid']}" not in names, "лишние ушли и из members")
     check("p2_job_form" in names, "служебный файл джоба цел")
-    check(report_state("Other", f"Foreign {S['uid']}") is not None, "чужой отчёт в Other цел")
+    check(_other_state() is not None, "чужой отчёт в Other (вне корня проекта) цел")
     check(all(n in names for n in (REPORT_A, REPORT_B, CSV, CSV_RU)), "наши объекты из сборки на месте")
 
 
@@ -534,7 +579,7 @@ def _diff(a, b, path=""):
 def step_s7():
     out("\n================ ШАГ 7: нормализация — что сервер меняет в content")
     from amldeploy.viya import content
-    rid = create_report_direct("Probe", f"P2 probe {S['uid']}", "probe")
+    rid = create_report_direct("Probe", f"P2 probe {S['uid']}", "probe", base=S["scratch"])   # вне корня проекта
     S["direct"]["probe_report"] = rid
     save_state()
     sent = base_report()
@@ -561,18 +606,19 @@ def step_s7():
 
 
 def step_s8():
-    out("\n================ ШАГ 8: очистка")
+    out("\n================ ШАГ 8: очистка всего scratch")
     sys.path.insert(0, HERE)
     from conftest import _delete_folder_tree
+    scratch = S.get("scratch") or S["root_path"]   # state.json старой версии сценария: scratch = root_path
     for attempt in range(5):
-        root = folder_uri(S["root_path"])
+        root = folder_uri(scratch)
         if not root:
-            out(f"  дерево {S['root_path']} удалено (попыток: {attempt})")
+            out(f"  дерево {scratch} удалено (попыток: {attempt})")
             break
         _delete_folder_tree(client(), root)
         time.sleep(3)
     else:
-        out(f"  !!! папка {S['root_path']} не удалена за 5 попыток")
+        out(f"  !!! папка {scratch} не удалена за 5 попыток")
     out("\n  --- проверка")
     for key, rid in (S.get("direct") or {}).items():
         if not rid:
@@ -583,7 +629,7 @@ def step_s8():
         if st != 404:
             st, _, _ = req("DELETE", uri)
             out(f"    DELETE -> {st}")
-    check(folder_uri(S["root_path"]) is None, f"папки {S['root_path']} нет")
+    check(folder_uri(scratch) is None, f"папки {scratch} нет")
     st, d, _ = req("GET", "/reports/reports", params={"filter": f"contains(name,'{S['uid']}')", "limit": 50})
     left = [(i.get("name"), i.get("id")) for i in (d.get("items") or [])] if isinstance(d, dict) else d
     check(not left, f"отчётов с uid в имени не осталось: {left}")
@@ -628,7 +674,7 @@ def main():
                 save_state()
     finally:
         # режим all: scratch убирается при любом прерывании, включая KeyboardInterrupt и SystemExit
-        if all_mode and S.get("root_path"):
+        if all_mode and (S.get("scratch") or S.get("root_path")):
             try:
                 step_s8()
             except Exception as e:

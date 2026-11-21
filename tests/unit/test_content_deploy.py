@@ -1,7 +1,7 @@
 """
 Фаза 2: reconcile отчётов VA и файлов SAS Content (create / update / skip / delete), ETag/If-Match,
-412 (перечитать, сравнить, один повтор) и 428, владение (только managed_folders, служебные файлы джобов
-не удаляются), dry-run, идемпотентность и отчёт деплоя. Viya — FakeContentViya (поведение по фикстурам aml3).
+412 (перечитать, сравнить, один повтор) и 428, владение (всё дерево под root_folder_path рекурсивно, кроме
+ярлыков и служебных файлов джобов; без дерева content/ уборки нет), dry-run, идемпотентность и отчёт деплоя. Viya — FakeContentViya (поведение по фикстурам aml3).
 """
 import copy
 import json
@@ -21,7 +21,6 @@ DEPLOY = """\
 project: p2
 content_dirs: [content]
 root_folder_path: /Env/P2
-managed_folders: [Reports]
 default_timezone: UTC
 """
 
@@ -310,10 +309,10 @@ def test_report_content_read_with_content_accept(requests_mock, tmp_path):
 
 
 def _with_foreign(fake):
-    """Соседняя неуправляемая папка Other с чужим отчётом; в управляемой Reports — чужой отчёт, файл, служебные
-    файлы джоба (typeDefName) и job definition."""
+    """Соседняя папка /Env/Other (вне root_folder_path /Env/P2) с чужим отчётом; в Reports — чужой отчёт, файл,
+    служебные файлы джоба (typeDefName) и job definition."""
     run_folder = folder_id(fake, "Reports")
-    fake.add_folder("other", "Other", "p2")
+    fake.add_folder("other", "Other", "env")
     fake.add_report("foreign-other", "Foreign", "other", {"@element": "SASReport"})
     fake.add_report("foreign-in", "Old report", run_folder, {"@element": "SASReport"})
     fake.add_file("old-csv", "old.csv", run_folder, b"x", "text/csv")
@@ -352,7 +351,7 @@ def test_allow_delete_removes_only_ours(requests_mock, tmp_path, dry_run):
         assert "foreign-in" in fake.reports
         return
     assert sorted(muts) == [("DELETE", "/files/files/old-csv"), ("DELETE", "/reports/reports/foreign-in")]
-    assert "foreign-other" in fake.reports                     # неуправляемая соседняя папка
+    assert "foreign-other" in fake.reports                     # соседняя папка вне root_folder_path
     assert {"form", "prompts", "other-typed"} <= set(fake.files)  # служебные файлы джобов — никогда
     assert "jd" in fake.defs                                   # job definition контент-шаг не удаляет
     assert report.summary["report_deleted"] == 1 and report.summary["file_deleted"] == 1
@@ -369,12 +368,15 @@ def test_delete_failure_is_error(requests_mock, tmp_path):
     assert "foreign-in" in fake.reports and "old-csv" not in fake.files
 
 
-def test_managed_folder_missing_in_tree_is_emptied_of_reports(requests_mock, tmp_path):
+def test_folder_missing_in_build_is_emptied_of_reports_but_kept(requests_mock, tmp_path):
     fake = fake_env()
     run(requests_mock, tmp_path, fake)
     report = run(requests_mock, tmp_path, fake, content={"Other/keep.csv": b"1"}, allow_delete=True)
     assert report.summary["failed"] == 0, report.to_dict()
     assert fake.report_by_name("Sales") is None and fake.file_by_name("limits.csv") is None
+    assert "Reports" in [f["name"] for f in fake.folders.values()]          # папки не удаляются (п.4)
+    assert report.to_dict()["content_folders_not_in_build"] == ["Reports"]
+    assert "Reports" in report.to_text()
 
 
 # --------------------------------------------------------------------------- dry-run
@@ -454,15 +456,14 @@ def test_content_job_and_jobs_cleanup_keep_our_content(requests_mock, tmp_path):
 
 def test_jobs_cleanup_never_deletes_typed_files_and_leaves_reports_to_content_step(requests_mock, tmp_path):
     fake = fake_env()
-    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]").replace(
-        "managed_folders: [Reports]", "managed_folders: []")
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]")
     run(requests_mock, tmp_path, fake, content={}, deploy=deploy, jobs=JOBS)
     _with_foreign(fake)
     requests_mock.reset_mock()
     report = run(requests_mock, tmp_path, fake, content={}, deploy=deploy, jobs=JOBS, allow_delete=True)
     deleted = sorted(mutations(requests_mock))
-    # джобовый cleanup удаляет чужой job definition (как раньше), но не отчёты/файлы неуправляемой папки
-    # и никогда — служебные файлы джобов
+    # джобовый cleanup удаляет чужой job definition (как раньше); отчёты/файлы — не его дело, а шаг content без
+    # дерева content/ в сборке уборку не выполняет; служебные файлы джобов не удаляются никогда
     assert deleted == [("DELETE", "/jobDefinitions/definitions/jd")], deleted
     assert {"form", "prompts", "other-typed", "old-csv"} <= set(fake.files) and "foreign-in" in fake.reports
     assert report.summary["failed"] == 0
@@ -527,19 +528,65 @@ def test_a0_our_created_file_removed_from_build_is_deleted(requests_mock, tmp_pa
     assert "form" in fake.files
 
 
-def test_1_managed_folders_without_content_in_content_dirs_is_error(requests_mock, tmp_path):
+def _foreign_everywhere(fake, sub_parent="Reports"):
+    """Чужие отчёты и файлы в папке модуля джобов Reports, в подпапке <sub_parent>/Sub и в папке Extra, которой
+    нет в сборке; ярлык и служебный файл джоба в Reports; чужой отчёт в соседней /Env/Other (вне корня)."""
+    reports = folder_id(fake, "Reports")
+    fake.add_folder("extra", "Extra", "p2")
+    sub = next((f["id"] for f in fake.folders.values() if f["name"] == "Sub"), None)
+    if sub is None:
+        sub = "sub"
+        fake.add_folder(sub, "Sub", folder_id(fake, sub_parent))
+    fake.add_folder("other", "Other", "env")
+    fake.add_report("foreign-in", "Old report", reports, {"@element": "SASReport"})
+    fake.add_file("old-csv", "old.csv", reports, b"x", "text/csv", typeDefName="file")
+    fake.add_report("sub-rep", "Sub report", sub, {"@element": "SASReport"})
+    fake.add_file("extra-csv", "extra.csv", "extra", b"x", "text/csv")
+    fake.add_report("foreign-other", "Foreign", "other", {"@element": "SASReport"})
+    fake.add_file("form", "job_form", reports, b"<html/>", "text/html", typeDefName="file_jobForm")
+    fake.references.append({"folder": reports, "name": "Shortcut", "contentType": "report",
+                            "uri": "/reports/reports/foreign-other"})
+
+
+@pytest.mark.parametrize("deploy, content", [
+    (DEPLOY.replace("content_dirs: [content]", "content_dirs: [jobs]"), None),     # content/ не упаковывается
+    (DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]"), {".gitkeep": ""}),  # пустое
+])
+def test_no_content_tree_no_content_cleanup_even_with_allow_delete(requests_mock, tmp_path, deploy, content):
+    """Защита от пустой сборки (аналог защиты 0 джобов): без дерева content/ отчёты и файлы не удаляются даже с
+    --allow-delete, анализ показывается, причина — в отчёте (content_cleanup_skipped)."""
     fake = fake_env()
-    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [jobs]")
-    with pytest.raises(RuntimeError, match="managed_folders"):
-        run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS)
+    run(requests_mock, tmp_path, fake, content=content or {}, deploy=deploy, jobs=JOBS)
+    # подпапка — не в папке модуля: лишние подпапки модуля убирает (как в v2) cleanup джобов, это не шаг content
+    _foreign_everywhere(fake, sub_parent="Extra")
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content=content or {}, deploy=deploy, jobs=JOBS, allow_delete=True)
+    assert report.summary["failed"] == 0, report.to_dict()
+    assert [m for m in mutations(requests_mock) if m[0] == "DELETE"] == []
+    data = report.to_dict()
+    assert "content/" in data["content_cleanup_skipped"] and "--allow-delete" in data["content_cleanup_skipped"]
+    assert data["content_cleanup_skipped"] in report.to_text()
+    assert data["would_delete"] == []
+    # анализ показывается
+    assert sorted((m["kind"], m["name"]) for m in data["content_unexpected"]["Reports"]) == [
+        ("file", "old.csv"), ("report", "Old report")]
+    assert [m["name"] for m in data["content_unexpected"]["Extra/Sub"]] == ["Sub report"]
+    assert data["content_unexpected"]["Extra"][0]["name"] == "extra.csv"
+    assert "Other" not in data["content_unexpected"]
+
+
+def test_content_dir_explicit_without_tree_is_error_before_viya(requests_mock, tmp_path):
+    fake = fake_env()
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]") + "content_dir: content\n"
+    with pytest.raises(RuntimeError, match="content_dir"):
+        run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS, content={".gitkeep": ""})
     assert requests_mock.request_history == []
 
 
-def test_1_managed_folders_with_empty_content_tree_is_error(requests_mock, tmp_path):
+def test_managed_folders_key_is_unknown(requests_mock, tmp_path):
     fake = fake_env()
-    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]")
     with pytest.raises(RuntimeError, match="managed_folders"):
-        run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS, content={".gitkeep": ""})
+        run(requests_mock, tmp_path, fake, deploy=DEPLOY + "managed_folders: [Reports]\n")
     assert requests_mock.request_history == []
 
 
@@ -566,7 +613,7 @@ def test_2_content_only_project_does_not_touch_job_requests(requests_mock, tmp_p
 
 def _takeover_build(tmp_path):
     write_tree(str(tmp_path), {"deploy.yaml": "content_dirs: [content]\nroot_folder_path: /Env\n"
-                                              "managed_folders: [Reports]\ndefault_timezone: UTC\n",
+                                              "default_timezone: UTC\n",
                                "content/Reports/limits.csv": CSV})
 
 
@@ -614,7 +661,7 @@ def test_3_precondition_failed_on_first_put_is_object_error(requests_mock, tmp_p
 def test_5a_references_are_skipped_and_reported(requests_mock, tmp_path):
     fake = fake_env()
     run(requests_mock, tmp_path, fake)
-    fake.add_folder("other", "Other", "p2")
+    fake.add_folder("other", "Other", "env")                     # вне root_folder_path
     fake.add_report("foreign-other", "Foreign", "other", {"@element": "SASReport"})
     reports = folder_id(fake, "Reports")
     # ярлык с именем нашего отчёта и ярлык на чужой отчёт
@@ -681,22 +728,52 @@ def test_9_file_created_under_other_name_is_deleted(requests_mock, tmp_path):
     assert fake.file_by_name("limits (1).csv") is None
 
 
-def test_11_job_module_folder_content_is_listed_not_deleted(requests_mock, tmp_path):
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_whole_root_tree_cleanup(requests_mock, tmp_path, dry_run):
+    """Решение 2026-11-21: с --allow-delete лишние отчёты и файлы удаляются во всём дереве под root_folder_path
+    рекурсивно — в папке модуля джобов, во вложенной подпапке content/, в папке, которой нет в сборке; ярлык,
+    служебный файл джоба и соседняя папка вне корня не трогаются; папки не удаляются."""
     fake = fake_env()
-    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]").replace(
-        "managed_folders: [Reports]", "managed_folders: []")
-    run(requests_mock, tmp_path, fake, content={}, deploy=deploy, jobs=JOBS)
-    reports = folder_id(fake, "Reports")
-    fake.add_report("foreign-in", "Old report", reports, {"@element": "SASReport"})
-    fake.add_file("old-csv", "old.csv", reports, b"x", "text/csv", typeDefName="file")
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]")
+    content = dict(base_content(), **{"Reports/Sub/keep.csv": CSV})
+    run(requests_mock, tmp_path, fake, content=content, deploy=deploy, jobs=JOBS)
+    _foreign_everywhere(fake)
     requests_mock.reset_mock()
-    report = run(requests_mock, tmp_path, fake, content={}, deploy=deploy, jobs=JOBS, allow_delete=True)
+    report = run(requests_mock, tmp_path, fake, content=content, deploy=deploy, jobs=JOBS, allow_delete=True,
+                 dry_run=dry_run)
     assert report.summary["failed"] == 0, report.to_dict()
-    assert mutations(requests_mock) == []
+    data = report.to_dict()
+    assert data["content_cleanup_skipped"] is None
+    expected = [("file", "Extra", "extra.csv"), ("file", "Reports", "old.csv"),
+                ("report", "Reports", "Old report"), ("report", "Reports/Sub", "Sub report")]
+    action = "would_delete" if dry_run else "deleted"
+    assert sorted(k for k, v in content_actions(report).items() if v == action) == expected
+    assert data["content_folders_not_in_build"] == ["Extra"]
     kept = _kept(report, "Reports")
-    assert set(kept) == {("report", "Old report"), ("file", "old.csv")}
-    assert all("managed_folders" in m["reason"] for m in kept.values())
-    assert "Old report" in report.to_text()
+    assert set(kept) == {("report", "Shortcut"), ("file", "job_form")}
+    if dry_run:
+        assert mutations(requests_mock) == []
+        assert sorted((d["kind"], d["name"]) for d in data["would_delete"]) == [
+            ("file", "extra.csv"), ("file", "old.csv"), ("report", "Old report"), ("report", "Sub report")]
+        return
+    assert sorted(m for m in mutations(requests_mock)) == [
+        ("DELETE", "/files/files/extra-csv"), ("DELETE", "/files/files/old-csv"),
+        ("DELETE", "/reports/reports/foreign-in"), ("DELETE", "/reports/reports/sub-rep")]
+    assert "foreign-other" in fake.reports and "form" in fake.files
+    assert {"extra", "other"} <= set(fake.folders) and fake.report_by_name("Sales") is not None
+    assert fake.file_by_name("keep.csv") is not None and fake.report_by_name("Sales") is not None
+
+
+def test_unexpected_in_nested_folder_listed_without_allow_delete(requests_mock, tmp_path):
+    fake = fake_env()
+    content = dict(base_content(), **{"Reports/Sub/keep.csv": CSV})
+    run(requests_mock, tmp_path, fake, content=content)
+    fake.add_report("sub-rep", "Sub report", folder_id(fake, "Sub"), {"@element": "SASReport"})
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content=content)
+    assert mutations(requests_mock) == []
+    assert [m["name"] for m in report.to_dict()["content_unexpected"]["Reports/Sub"]] == ["Sub report"]
+    assert "sub-rep" in fake.reports
 
 
 def test_13_content_disposition_non_ascii():

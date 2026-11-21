@@ -16,7 +16,6 @@ legacy-дефолты формата v2 (amldeploy/legacy.py) — так раб�
     job_expires_after: P7D           # срок хранения запусков (jobRequest.expiresAfter), ISO 8601
     root_folder_path: /Projects/X    # корень SAS Content проекта (для content/; в jobs-конфиге — тот же или нет)
     content_dir: content             # дерево content/ (фаза 2); читается, только если лежит в content_dirs
-    managed_folders: [Reports]       # папки от root_folder_path, где --allow-delete удаляет наши отчёты/файлы
 
 Дефолты (файла нет или ключ не задан) — legacy.py; dist_dir — DEFAULT_DIST_DIR; project,
 jobs_schema, default_timezone — не заданы; job_expires_after — DEFAULT_JOB_EXPIRES_AFTER
@@ -27,8 +26,12 @@ jobs_schema, default_timezone — не заданы; job_expires_after — DEFAU
 через '/', без '..' (кроме root_folder_path — абсолютного пути SAS Content).
 
 jobs_config, заданный явно, обязан лежать в content_dirs; дефолтный (legacy) — нет: проект только с деревом
-content/ живёт без jobs-конфига. Короткий путь '/My Folder/...' в root_folder_path и managed_folders — ошибка:
-на Viya 3.5 он не резолвится (404), нужен полный '/Users/<user>/My Folder/...'.
+content/ живёт без jobs-конфига. Короткий путь '/My Folder/...' в root_folder_path — ошибка: на Viya 3.5 он не
+резолвится (404), нужен полный '/Users/<user>/My Folder/...'.
+
+content_dir, заданный явно, означает «у проекта есть дерево content/»: если в сборке его нет или оно пустое —
+ошибка конфигурации (viya/config/model.combine). Ключа managed_folders нет (убран 2026-11-21): всё содержимое
+root_folder_path управляется сборкой, см. viya/content.py.
 """
 import os
 import re
@@ -44,7 +47,13 @@ DEFAULT_DIST_DIR = "dist"
 _RESERVED_TOP = {"BUILD_INFO", PROJECT_FILE}
 
 KEYS = ("project", "content_dirs", "jobs_config", "jobs_schema", "dist_dir", "managed_by",
-        "default_timezone", "job_expires_after", "root_folder_path", "content_dir", "managed_folders")
+        "default_timezone", "job_expires_after", "root_folder_path", "content_dir")
+# убранные ключи -> подсказка в сообщении «неизвестные ключи»
+REMOVED_KEYS = {
+    "managed_folders": "ключ managed_folders убран (решение 2026-11-21): всё содержимое root_folder_path "
+                       "управляется сборкой — с --allow-delete удаляются отчёты и файлы, которых нет в сборке, во "
+                       "всём дереве под root_folder_path; удалите ключ из deploy.yaml",
+}
 
 DEFAULT_CONTENT_DIR = "content"
 MY_FOLDER = "My Folder"
@@ -110,8 +119,7 @@ def package_schema_path():
 class ProjectConfig:
     def __init__(self, exists=False, project=None, content_dirs=None, jobs_config=None,
                  jobs_schema=None, dist_dir=None, managed_by=None, default_timezone=None,
-                 job_expires_after=None, source=PROJECT_FILE, root_folder_path=None, content_dir=None,
-                 managed_folders=None):
+                 job_expires_after=None, source=PROJECT_FILE, root_folder_path=None, content_dir=None):
         self.exists = exists
         self.source = source
         self.project = project
@@ -125,8 +133,9 @@ class ProjectConfig:
             job_expires_after = DEFAULT_JOB_EXPIRES_AFTER if exists else legacy.JOB_EXPIRES_AFTER
         self.job_expires_after = job_expires_after
         self.root_folder_path = root_folder_path
+        # content_dir задан явно -> дерево content/ обязано быть в сборке (иначе ошибка конфигурации)
+        self.content_dir_explicit = content_dir is not None
         self.content_dir = content_dir if content_dir is not None else DEFAULT_CONTENT_DIR
-        self.managed_folders = list(managed_folders or [])
 
     def __repr__(self):
         fields = ", ".join(f"{k}={getattr(self, k)!r}" for k in ("exists",) + KEYS)
@@ -259,22 +268,6 @@ def _root_folder_path(value, source):
     return "/" + "/".join(s for s in value.split("/") if s)
 
 
-def _managed_folders(value, source):
-    if not isinstance(value, list):
-        raise _err(source, f"managed_folders: ожидается список папок от root_folder_path, получено {value!r}")
-    result = []
-    for item in value:
-        if isinstance(item, str):
-            check_content_path(item, f"{source}: managed_folders")
-            if item.startswith("/"):
-                raise _err(source, f"managed_folders: {item!r} — путь задаётся от root_folder_path, без '/' в начале")
-        rel = _rel_path(item, "managed_folders", source)
-        if rel in result:
-            raise _err(source, f"managed_folders: папка {rel!r} указана дважды")
-        result.append(rel)
-    return result
-
-
 def parse(data, source=PROJECT_FILE):
     """Проверить разобранный YAML (None = пустой файл) и вернуть ProjectConfig."""
     if data is None:
@@ -283,7 +276,8 @@ def parse(data, source=PROJECT_FILE):
         raise _err(source, "ожидается словарь (mapping) ключей верхнего уровня")
     unknown = sorted(str(k) for k in data if k not in KEYS)
     if unknown:
-        raise _err(source, f"неизвестные ключи: {', '.join(unknown)} (допустимы: {', '.join(KEYS)})")
+        hints = "".join(f"; {REMOVED_KEYS[k]}" for k in unknown if k in REMOVED_KEYS)
+        raise _err(source, f"неизвестные ключи: {', '.join(unknown)} (допустимы: {', '.join(KEYS)}){hints}")
 
     kw = {"exists": True, "source": source}
     if data.get("project") is not None:
@@ -306,8 +300,6 @@ def parse(data, source=PROJECT_FILE):
         kw["root_folder_path"] = _root_folder_path(data["root_folder_path"], source)
     if "content_dir" in data:
         kw["content_dir"] = _rel_path(data["content_dir"], "content_dir", source)
-    if data.get("managed_folders") is not None:
-        kw["managed_folders"] = _managed_folders(data["managed_folders"], source)
     config = ProjectConfig(**kw)
 
     if "content_dir" in data and not config.content_packaged():

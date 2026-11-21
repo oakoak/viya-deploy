@@ -10,8 +10,8 @@
    у джоба без расписания он игнорируется с предупреждением. Наши orphan jobRequest, которые не
    удаляются в этом прогоне (нет --allow-delete-orphans), получают срок job_expires_after проекта.
 3) лишние файлы/пустые папки в managed-папках — report-only, либо удаление под allow_delete.
-3a) перехват --takeover-id (фаза 4); 3b) отчёты и файлы дерева content/ (viya/content.py, фаза 2) — после
-   перехватов; ошибки шага (объект, папка, шаг целиком) — в report.failed, отчёт пишется и при сбое.
+3a) перехват --takeover-id (фаза 4); 3b) отчёты и файлы дерева content/ и уборка отчётов/файлов во всём дереве
+   под root_folder_path (viya/content.py, фаза 2; без дерева content/ — только анализ) — после перехватов; ошибки шага (объект, папка, шаг целиком) — в report.failed, отчёт пишется и при сбое.
 4) анализ jobRequest/scheduler по всему окружению: наши orphan, чужие на наших job'ах, битые ссылки.
    Без джобов в сборке срок хранения и удаление orphan не выполняются (даже с allow_delete_orphans) —
    защита от случайно пустой сборки; в отчёте — orphans_skipped с причиной.
@@ -286,13 +286,7 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
             members = folders.get_folder_members(client, folder_uri)
             unexpected = cleanup.find_unexpected_members(client, folder_uri, expected_names, log=log, members=members)
             report.set_unexpected_members(folder_name, [cleanup.summarize_member(m) for m in unexpected])
-            if folder_name.strip("/") not in model.managed_folders:
-                # отчёты и файлы в папке модуля вне managed_folders — только информационно (до фазы 2 удалялись)
-                kept = content.module_folder_content(members, content_names)
-                if kept:
-                    log(f"[content] в папке модуля '{folder_name}' (не в managed_folders) отчёты/файлы не из сборки, "
-                        f"не удаляются: {[m['kind'] + ' ' + m['name'] for m in kept]}")
-                report.set_content_kept(folder_name.strip("/"), kept)
+            # отчёты и файлы папки модуля — дело шага content (уборка всего дерева под root_folder_path)
 
             empty_folders = cleanup.find_empty_subfolders(client, unexpected) if unexpected else []
             report.set_empty_folders(folder_name, [cleanup.summarize_member(m) for m in empty_folders])
@@ -316,7 +310,7 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
             preflight.execute_takeovers(client, pre, lambda key: key not in job_errors, report, dry_run=dry_run,
                                         audit=audit, log=log)
 
-        # отчёты и файлы дерева content/ + уборка managed_folders (фаза 2) — после takeovers: сбой этого шага не
+        # отчёты и файлы дерева content/ + уборка дерева под root_folder_path (фаза 2) — после takeovers: сбой этого шага не
         # должен оставлять неисполненными перехваты фазы 4 и не должен ронять запись отчёта
         try:
             content.deploy(client, model, report, dry_run=dry_run, allow_delete=allow_delete, log=log)

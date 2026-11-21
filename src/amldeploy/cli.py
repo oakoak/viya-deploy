@@ -91,8 +91,9 @@ def build_parser():
                                        "(jobs-конфиг и content/*.job), отчёты и файлы (content/)")
     pd.add_argument("--dry-run", action="store_true")
     pd.add_argument("--allow-delete", action="store_true",
-                    help="удалить лишнее: объекты в папках модулей джобов; отчёты и файлы — только в managed_folders "
-                         "из deploy.yaml (служебные файлы джобов не удаляются никогда)")
+                    help="удалить лишнее: объекты в папках модулей джобов; отчёты и файлы, которых нет в сборке, — во "
+                         "всём дереве под root_folder_path, если в сборке есть дерево content/ (служебные файлы "
+                         "джобов и ярлыки не удаляются никогда)")
     pd.add_argument("--allow-delete-orphans", action="store_true")
     _add_takeover_flags(pd)
 
