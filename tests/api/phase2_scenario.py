@@ -25,7 +25,7 @@ requests.Session.request обёрнут счётчиком: каждый HTTP-з
 
 Рабочий каталог (сборка, custom_config, отчёты) — вне репозитория, по умолчанию /tmp/p2scen:
     python3 tests/api/phase2_scenario.py --env-file tests/aml-deploy.local.env --insecure setup
-    python3 tests/api/phase2_scenario.py ... s1   # ... s8; all — все шаги подряд
+    python3 tests/api/phase2_scenario.py ... s1   # ... s8; all — все шаги подряд, s8 — в finally (и при Ctrl+C)
 Состояние между шагами — <work>/state.json.
 
 Что именно проверяет сценарий (непроверенные offline допущения):
@@ -487,9 +487,16 @@ def step_s6():
     S["direct"]["typed_file"] = f2.get("id") if isinstance(f2, dict) else None
     save_state()
     from amldeploy.viya import folders
-    typed = [m for m in folders.get_folder_members(client(), furi) if m.get("name") == "p2_job_form"]
-    out("  член папки служебного файла: " + jdump([{k: m.get(k) for k in ("name", "contentType", "typeDefName", "uri")} for m in typed]))
+    listing = folders.get_folder_members(client(), furi)
+    fields = ("name", "contentType", "typeDefName", "uri", "type")
+    typed = [m for m in listing if m.get("name") == "p2_job_form"]
+    out("  член папки служебного файла: " + jdump([{k: m.get(k) for k in fields} for m in typed]))
     check(bool(typed) and typed[0].get("typeDefName") == "file_jobForm", "typeDefName виден в members")
+    # A0: файл, созданный POST без typeDefName — Files API, вероятно, сам ставит typeDefName="file"
+    plain = [m for m in listing if m.get("name") == "p2_extra.txt"]
+    out("  член папки обычного файла (POST без typeDefName): " + jdump([{k: m.get(k) for k in fields} for m in plain]))
+    check(bool(plain) and folders.is_plain_file(plain[0]),
+          f"p2_extra.txt — обычный файл (typeDefName нет или 'file'): {plain[0].get('typeDefName') if plain else None!r}")
 
     r = run_cli("s6_dryrun", "deploy", "--allow-delete", "--dry-run")
     wd = sorted((d["kind"], d["name"]) for d in r["report"].get("would_delete") or [])
@@ -601,20 +608,33 @@ def main():
     args = ap.parse_args()
     CTX.update(env_file=os.path.abspath(args.env_file), insecure=args.insecure, work=os.path.abspath(args.work))
     os.makedirs(CTX["work"], exist_ok=True)
-    steps = list(STEPS) if args.steps == ["all"] else args.steps
+    all_mode = args.steps == ["all"]
+    steps = list(STEPS) if all_mode else args.steps
     if steps[0] != "setup":
         load_state()
     sys.path.insert(0, SRC)
-    for name in steps:
-        try:
-            STEPS[name]()
-        except Exception as e:  # шаг упал — фиксируем и идём дальше, чтобы s8 всё равно убрал scratch
-            out(f"  !!! шаг {name} упал: {type(e).__name__}: {e}")
-            S.setdefault("checks", []).append({"label": f"шаг {name} без исключений", "ok": False})
-            if args.steps != ["all"]:
-                raise
-        finally:
-            save_state()
+    try:
+        for name in steps:
+            if all_mode and name == "s8":
+                continue  # очистка — в finally ниже, при любом исходе
+            try:
+                STEPS[name]()
+            except Exception as e:  # шаг упал — фиксируем и идём дальше, s8 всё равно уберёт scratch
+                out(f"  !!! шаг {name} упал: {type(e).__name__}: {e}")
+                S.setdefault("checks", []).append({"label": f"шаг {name} без исключений", "ok": False})
+                if not all_mode:
+                    raise
+            finally:
+                save_state()
+    finally:
+        # режим all: scratch убирается при любом прерывании, включая KeyboardInterrupt и SystemExit
+        if all_mode and S.get("root_path"):
+            try:
+                step_s8()
+            except Exception as e:
+                out(f"  !!! очистка s8 упала: {type(e).__name__}: {e} — запустите шаг s8 повторно")
+            finally:
+                save_state()
 
 
 if __name__ == "__main__":
