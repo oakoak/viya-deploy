@@ -4,8 +4,9 @@ BUILD_INFO. Выполняется на dev/CI-машине (нужен git) в 
 проекта (инструмент не обязан лежать в подкаталоге deploy/). Имя сборки по умолчанию — имя
 текущей git-ветки (слеши -> '_').
 
-Всё читается из git-ref, а не из рабочей копии: deploy.yaml, jobs-конфиг и схема. Проверка
-jobs-конфига (схема, version из SUPPORTED_FORMAT_VERSIONS, timezone) выполняется ДО упаковки.
+Всё читается из git-ref, а не из рабочей копии: deploy.yaml, jobs-конфиг и схема, дерево content/. Проверка
+jobs-конфига (схема, version из SUPPORTED_FORMAT_VERSIONS, timezone) и дерева content/ (фаза 2) выполняется
+ДО упаковки.
 Архив по умолчанию пишется в <repo>/<dist_dir> (deploy.yaml, дефолт dist); -o переопределяет.
 """
 import datetime
@@ -75,16 +76,24 @@ def _schema_text(repo_root, git_ref, project, config_version=None):
 
 
 def _validate_config(repo_root, git_ref, project, log):
-    """Проверка jobs-конфига из git-ref (schema + бизнес-правила + version + timezone) ДО упаковки.
-    Валидируется именно то содержимое, что попадёт в архив (из git-ref, не из рабочей копии)."""
+    """Проверка jobs-конфига из git-ref (schema + бизнес-правила + version + timezone) и дерева content/
+    (content_tree, сведение с jobs-конфигом — viya/config/model.py) ДО упаковки. Валидируется именно то
+    содержимое, что попадёт в архив (из git-ref, не из рабочей копии). Jobs-конфига может не быть, если есть
+    дерево content/."""
+    from amldeploy.viya.config import model as model_mod
     from amldeploy.viya.config.loader import load_and_validate_text
-    if project_config.git_path_type(repo_root, git_ref, project.jobs_config) != "blob":
-        raise RuntimeError(f"jobs-конфиг '{project.jobs_config}' не найден в git-ref '{git_ref}'")
-    config_text = project_config.git_show(repo_root, git_ref, project.jobs_config)
-    schema_text, schema_source = _schema_text(repo_root, git_ref, project,
-                                              project_config.config_version_from_text(config_text))
-    load_and_validate_text(config_text, schema_text, default_timezone=project.default_timezone)
-    log(f"[config] {project.jobs_config} провалидирован ({schema_source}; version, timezone)")
+    jobs = None
+    if project_config.git_path_type(repo_root, git_ref, project.jobs_config) == "blob":
+        config_text = project_config.git_show(repo_root, git_ref, project.jobs_config)
+        schema_text, schema_source = _schema_text(repo_root, git_ref, project,
+                                                  project_config.config_version_from_text(config_text))
+        jobs = load_and_validate_text(config_text, schema_text, default_timezone=project.default_timezone)
+        log(f"[config] {project.jobs_config} провалидирован ({schema_source}; version, timezone)")
+    model = model_mod.load_from_git(project, repo_root, git_ref, jobs)
+    if model.content is not None:
+        tree = model.content
+        log(f"[content] {project.content_dir}/ провалидирован: отчётов {len(tree.reports)}, файлов "
+            f"{len(tree.files)}, джобов {sum(len(v) for v in tree.jobs.values())}")
 
 
 def run_build(repo_root, build_name=None, git_ref="HEAD", out_dir=None, log=print, settings=None):

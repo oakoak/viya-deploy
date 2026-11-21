@@ -194,7 +194,7 @@ def dry_run_archive(settings, archive_path, viya_step=None, log=print):
     архива) и, если задан viya_step, вызывает viya_step(config_path, schema_path, build_dir) на
     распакованной сборке. Возвращает (build_name, код viya_step или 0)."""
     from amldeploy import project_config
-    from amldeploy.viya.config.loader import load_and_validate
+    from amldeploy.viya.config import model as model_mod
 
     top, build_name, target, info = _read_archive_header(settings, archive_path)
     log(f"[dry-run] архив: сборка '{build_name}', FORMAT_VERSION={info.get('FORMAT_VERSION')} поддерживается")
@@ -216,8 +216,8 @@ def dry_run_archive(settings, archive_path, viya_step=None, log=print):
         project = project_config.load_from_dir(extracted)
         config_path = project.config_path(extracted)
         schema_path = project.schema_path(extracted)
-        load_and_validate(config_path, schema_path, default_timezone=project.default_timezone)
-        log(f"[dry-run] {project.jobs_config} из архива провалидирован (schema + version)")
+        model_mod.load_from_build(project, extracted, config_path, schema_path)
+        log(f"[dry-run] {project.jobs_config} и {project.content_dir}/ из архива провалидированы (schema + version)")
         log(f"[dry-run] current -> build/{install_name} (не переключено)")
         rc = 0
         if viya_step is not None:

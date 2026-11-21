@@ -235,7 +235,14 @@
 - **Проверка:** `pytest tests/unit`; api-сценарий: деплой → `expiresAfter` у всех наших jobRequest; запуск через `POST /jobRequests/{id}/jobs` (как scheduler) → у запуска есть `expirationTimeStamp`; повторный деплой без изменений; P6 и `cleanup-history --dry-run` на стенде.
 
 ### [ ] Фаза 2: Деплой любого контента — отчёты и файлы (пункт 1)
-- **Предварительный шаг (владелец, ~20 мин).** По скрипту агента снять на 3.5 GET-ответы с заголовками (ETag, Content-Type): один отчёт и его `/content`, один файл, `members` папки. Секреты вычистить. Эти ответы станут fixtures для unit-тестов. Без них фаза закрывается только как «по спецификации Viya 4».
+- [x] **Предварительный шаг (владелец, ~20 мин) — выполнен 2026-11-21, коммит `0381089`** (`tests/fixtures/viya35/phase2/`, исследование разд. 10). По скрипту агента снять на 3.5 GET-ответы с заголовками (ETag, Content-Type): один отчёт и его `/content`, один файл, `members` папки. Секреты вычистить. Эти ответы станут fixtures для unit-тестов. Без них фаза закрывается только как «по спецификации Viya 4».
+- **Поправки к плану по фикстурам (2026-11-21):**
+  1. **Медиатипы и ETag.** Content отчёта читается только с `Accept: application/vnd.sas.report.content+json` (на `application/json` — 415), `PUT content` идёт с тем же `Content-Type`. У отчёта и его content один ETag — его и передаём в If-Match. ETag есть у отчёта и файла; у списков (members, поиск) ETag нет.
+  2. **Нормализация content для сравнения.** Выкидываются весь `history` и верхнеуровневые `dateCreated`, `dateModified`, `createdApplicationName`, `createdVersion`, `createdLocale`, `lastModifiedApplicationName` (по фикстуре других `created*` нет). `@element`, `xmlns`, внутренние имена (`bi24`, `ds7`…) и `nextUniqueNameIndex` не трогаются. Список — одна константа (`content.REPORT_VOLATILE_KEYS`), api-сценарий может его уточнить.
+  3. **Поиск объекта** — только через `members` папки с фильтром `and(eq(name,'…'),eq(contentType,'report'|'file'))` и экранированием B5. Глобальный `/reports/reports?filter=` не используется. Тип члена — по `contentType` и префиксу uri; `id` члена папки не равен id объекта, id берётся из uri.
+  4. **`--allow-delete`** никогда не удаляет членов-файлов с `typeDefName` (`file_jobForm`, `file_jobPrompts` и любые другие) — это служебные файлы джобов.
+  5. **Короткий путь `/My Folder/...`** в `root_folder_path` и управляемых папках — ошибка конфигурации с подсказкой указать полный `/Users/<user>/My Folder/...` (на 3.5 `@item?path=/My Folder` даёт 404, а поиск по уровням создал бы корневую папку `My Folder`).
+  6. **Файлы.** `Content-Type` при создании и `PUT content` — по расширению (своя таблица, не `mimetypes`: тот зависит от ОС), запасной `application/octet-stream`; можно задать в `*.meta.yaml`. Сравнение — по sha256 байтов.
 - **Действия:**
   - **Дерево `content/`** — зеркало SAS Content от `root_folder_path`. Тип объекта задаётся суффиксом:
     - `*.job/` → `job.yaml` + `code.sas`;

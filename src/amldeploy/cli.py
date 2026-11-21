@@ -4,7 +4,7 @@
   list               показать распакованные сборки           [сервер]
   switch <name>      переключиться на сборку (+ Viya)         [сервер]
   release <archive>  распаковать, preflight, переключить, задеплоить [сервер]
-  deploy             только деплой job'ов/расписаний в Viya   [сервер]
+  deploy             только деплой в Viya (джобы, расписания, отчёты, файлы) [сервер]
   cleanup-history    удалить старые запуски наших джобов      [сервер]
 
 Пути (env-файл, logs, build, current) выводятся из корня custom_config, который передаёт
@@ -87,9 +87,12 @@ def build_parser():
                     help="ничего не менять на диске: проверить архив и конфиг из него, Viya-шаг в dry-run")
     _add_takeover_flags(pr)
 
-    pd = sub.add_parser("deploy", help="только деплой job'ов/расписаний в Viya по текущему jobs/config.yaml")
+    pd = sub.add_parser("deploy", help="только деплой в Viya по активной сборке: джобы и расписания "
+                                       "(jobs-конфиг и content/*.job), отчёты и файлы (content/)")
     pd.add_argument("--dry-run", action="store_true")
-    pd.add_argument("--allow-delete", action="store_true")
+    pd.add_argument("--allow-delete", action="store_true",
+                    help="удалить лишнее: объекты в папках модулей джобов; отчёты и файлы — только в managed_folders "
+                         "из deploy.yaml (служебные файлы джобов не удаляются никогда)")
     pd.add_argument("--allow-delete-orphans", action="store_true")
     _add_takeover_flags(pd)
 

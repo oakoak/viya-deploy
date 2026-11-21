@@ -105,6 +105,9 @@ def _apply_timezones(config, default_timezone):
 
 def _validate_business_rules(config):
     errors = []
+    root = config.get("root_folder_path")
+    if isinstance(root, str) and project_config.starts_with_my_folder(root):
+        errors.append(f"root_folder_path {root!r}: {project_config.MY_FOLDER_HINT}")
     known = project_config.known_timezones()  # None — проверка недоступна (нет zoneinfo/tzdata)
     targets = {}  # (CASLIB, TABLE) -> ["module/job", ...] — приёмники load-джобов по всем модулям
     for m_idx, module in enumerate(config.get("modules") or []):
@@ -179,16 +182,26 @@ def _validate_against_schema(config, schema):
         raise RuntimeError("Ошибки валидации конфига (schema):\n  - " + "\n  - ".join(formatted))
 
 
-def load_and_validate_text(config_text, schema_text, default_timezone=None):
-    """default_timezone — из проектного конфига (deploy.yaml), None если не задан."""
-    config = _load_yaml_text(config_text)
-    schema = _load_yaml_text(schema_text)
+def validate_business_rules(config):
+    """Бизнес-правила на уже сведённой модели (jobs-конфиг + джобы из content/, viya/config/model.py)."""
+    _validate_business_rules(config)
+
+
+def validate_dict(config, schema, default_timezone=None):
+    """Проверка и дефолты для уже разобранного конфига (dict) — общий путь для jobs-конфига и джобов из
+    content/ (model.py собирает для каждого такого джоба конфиг из одного модуля)."""
     _validate_against_schema(config, schema)
     _check_version(config)
     _validate_business_rules(config)
     _apply_timezones(config, default_timezone)
     _apply_defaults(config)
     return config
+
+
+def load_and_validate_text(config_text, schema_text, default_timezone=None):
+    """default_timezone — из проектного конфига (deploy.yaml), None если не задан."""
+    return validate_dict(_load_yaml_text(config_text), _load_yaml_text(schema_text),
+                         default_timezone=default_timezone)
 
 
 def load_and_validate(config_path, schema_path, default_timezone=None):

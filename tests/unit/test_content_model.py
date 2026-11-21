@@ -1,0 +1,258 @@
+"""
+Фаза 2: deploy.yaml (root_folder_path, content_dir, managed_folders), сведение jobs-конфига и дерева content/
+в одну модель, запрет короткого пути /My Folder, build и release --dry-run с деревом content/.
+"""
+import os
+import subprocess
+import tarfile
+
+import pytest
+
+from amldeploy import build, project_config
+from amldeploy.project_config import ProjectConfigError
+from amldeploy.viya.config import model as model_mod
+from test_content_tree import write_tree
+
+
+def _quiet(*_a, **_k):
+    pass
+
+
+JOBS_V3 = """\
+version: 3
+root_folder_path: /Env/Proj
+modules:
+  - folder_name: ETL
+    jobs:
+      - name: a
+        code: "%put a;"
+"""
+
+DEPLOY = """\
+project: p
+content_dirs: [content, jobs]
+root_folder_path: /Env/Proj
+managed_folders: [Reports, Reports/data]
+default_timezone: UTC
+"""
+
+
+# --------------------------------------------------------------------------- deploy.yaml
+
+
+def test_deploy_yaml_content_keys():
+    p = project_config.load_text(DEPLOY)
+    assert p.root_folder_path == "/Env/Proj"
+    assert p.content_dir == "content"
+    assert p.managed_folders == ["Reports", "Reports/data"]
+
+
+def test_defaults_without_content_keys():
+    p = project_config.load_text("project: p\n")
+    assert p.root_folder_path is None
+    assert p.content_dir == "content"
+    assert p.managed_folders == []
+    assert p.content_root("/b") is None            # content не в content_dirs -> дерева нет
+    p = project_config.load_text("content_dirs: [content]\n")
+    assert p.content_root("/b") == os.path.join("/b", "content")
+
+
+def test_content_only_project_does_not_need_jobs_config_in_content_dirs():
+    p = project_config.load_text("content_dirs: [content]\nroot_folder_path: /Env\n")
+    assert p.content_dirs == ["content"]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("root_folder_path: Env\n", "root_folder_path"),
+    ("root_folder_path: ''\n", "root_folder_path"),
+    ("root_folder_path: /My Folder/x\n", "/Users/<user>/My Folder"),
+    ("root_folder_path: /My Folder\n", "/Users/<user>/My Folder"),
+    ("managed_folders: [/Env/x]\n", "managed_folders"),
+    ("managed_folders: ['/My Folder/x']\n", "/Users/<user>/My Folder"),
+    ("managed_folders: [a/../b]\n", "managed_folders"),
+    ("managed_folders: [a, a]\n", "managed_folders"),
+    ("managed_folders: a\n", "managed_folders"),
+    ("content_dirs: [jobs]\ncontent_dir: content\n", "content_dir"),
+    ("content_dir: /abs\n", "content_dir"),
+])
+def test_deploy_yaml_content_errors(text, message):
+    with pytest.raises(ProjectConfigError, match=message.replace("/", "/").replace("<", "<")):
+        project_config.load_text(text)
+
+
+def test_full_my_folder_path_is_ok():
+    p = project_config.load_text("root_folder_path: /Users/admin_x/My Folder/proj\n")
+    assert p.root_folder_path == "/Users/admin_x/My Folder/proj"
+
+
+def test_jobs_config_root_my_folder_is_error(tmp_path):
+    from amldeploy.viya.config.loader import load_and_validate_text
+    with open(project_config.package_schema_path(), encoding="utf-8") as f:
+        schema = f.read()
+    with pytest.raises(RuntimeError, match="/Users/<user>/My Folder"):
+        load_and_validate_text(JOBS_V3.replace("/Env/Proj", "/My Folder/Proj"), schema, default_timezone="UTC")
+
+
+# --------------------------------------------------------------------------- сведение источников
+
+
+def _build(tmp_path, deploy=DEPLOY, jobs=JOBS_V3, content=None):
+    b = str(tmp_path / "b")
+    files = {"deploy.yaml": deploy}
+    if jobs is not None:
+        files["jobs/config.yaml"] = jobs
+    for rel, data in (content or {}).items():
+        files["content/" + rel] = data
+    write_tree(b, files)
+    return b
+
+
+def _load(build_dir):
+    project = project_config.load_from_dir(build_dir)
+    return model_mod.load_from_build(project, build_dir)
+
+
+def test_content_jobs_merge_into_modules(tmp_path):
+    b = _build(tmp_path, content={"ETL/b.job/job.yaml": "description: B\n", "ETL/b.job/code.sas": "%put b;",
+                                  "NEW/Sub/c.job/job.yaml": "code: '%put c;'\n"})
+    m = _load(b)
+    modules = {mod["folder_name"]: [j["name"] for j in mod["jobs"]] for mod in m.config["modules"]}
+    assert modules == {"ETL": ["a", "b"], "NEW/Sub": ["c"]}
+    b_job = m.config["modules"][0]["jobs"][1]
+    # те же дефолты, что у jobs-конфига
+    assert b_job == {"name": "b", "description": "B", "code": "%put b;", "type": "Compute", "parameters": []}
+    assert m.root_folder_path == "/Env/Proj"
+    assert m.managed_folders == ["Reports", "Reports/data"]
+
+
+def test_same_job_in_both_sources_is_error(tmp_path):
+    b = _build(tmp_path, content={"ETL/a.job/job.yaml": "code: x\n"})
+    with pytest.raises(RuntimeError, match=r"ETL/a.*jobs/config\.yaml.*content/ETL/a\.job"):
+        _load(b)
+
+
+def test_content_job_schema_error_names_source(tmp_path):
+    b = _build(tmp_path, content={"ETL/b.job/job.yaml": "code: x\nfoo: 1\n"})
+    with pytest.raises(RuntimeError, match=r"(?s)content/ETL/b\.job/job\.yaml.*foo"):
+        _load(b)
+
+
+def test_content_job_schedule_needs_timezone(tmp_path):
+    b = _build(tmp_path, deploy=DEPLOY.replace("default_timezone: UTC\n", ""), jobs=None,
+               content={"ETL/b.job/job.yaml": "code: x\nschedule: {type: hourly, every: 1}\n"})
+    with pytest.raises(RuntimeError, match="timezone"):
+        _load(b)
+
+
+def test_root_mismatch_is_error(tmp_path):
+    b = _build(tmp_path, deploy=DEPLOY.replace("/Env/Proj", "/Env/Other"))
+    with pytest.raises(RuntimeError, match="root_folder_path"):
+        _load(b)
+
+
+def test_content_only_project(tmp_path):
+    b = _build(tmp_path, deploy="content_dirs: [content]\nroot_folder_path: /Env/P\n", jobs=None,
+               content={"R/x.report/content.json": "{}"})
+    m = _load(b)
+    assert m.config["modules"] == [] and m.root_folder_path == "/Env/P"
+    assert [r.name for r in m.content.reports] == ["x"]
+
+
+def test_content_without_root_is_error(tmp_path):
+    b = _build(tmp_path, deploy="content_dirs: [content]\n", jobs=None, content={"R/x.report/content.json": "{}"})
+    with pytest.raises(RuntimeError, match="root_folder_path"):
+        _load(b)
+
+
+def test_no_jobs_config_and_no_content_is_error(tmp_path):
+    b = _build(tmp_path, deploy="content_dirs: [content]\nroot_folder_path: /Env\n", jobs=None)
+    with pytest.raises(RuntimeError, match="jobs/config.yaml"):
+        _load(b)
+
+
+def test_duplicate_load_target_across_sources(tmp_path):
+    jobs = JOBS_V3 + ("      - name: l1\n        load: {source: {caslib: ORA, table: T}, target: {caslib: Public}}\n")
+    b = _build(tmp_path, jobs=jobs, content={
+        "LOAD/l2.job/job.yaml": "load: {source: {caslib: ORA, table: T}, target: {caslib: PUBLIC}}\n"})
+    with pytest.raises(RuntimeError, match="PUBLIC.T"):
+        _load(b)
+
+
+def test_v2_build_without_deploy_yaml_unchanged(tmp_path):
+    b = str(tmp_path / "b")
+    write_tree(b, {"jobs/config.yaml": JOBS_V3.replace("version: 3", "version: 2"),
+                   "content/R/x.report/content.json": "{}"})   # content не в legacy content_dirs
+    m = _load(b)
+    assert m.content is None and m.managed_folders == []
+
+
+# --------------------------------------------------------------------------- build / release --dry-run
+
+
+def _git(repo, *args):
+    subprocess.run(["git", *args], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _repo(tmp_path, content):
+    repo = str(tmp_path / "repo")
+    write_tree(repo, dict({"deploy.yaml": DEPLOY, "jobs/config.yaml": JOBS_V3},
+                          **{"content/" + k: v for k, v in content.items()}))
+    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                 ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "c"]):
+        _git(repo, *args)
+    return repo
+
+
+def test_build_packs_and_validates_content(tmp_path):
+    repo = _repo(tmp_path, {"Reports/r.report/content.json": "{}", "Reports/data/a.csv": b"1;2\n"})
+    path = build.run_build(repo, build_name="b1", out_dir=str(tmp_path / "out"), log=_quiet)
+    with tarfile.open(path) as t:
+        names = t.getnames()
+    assert "b1/content/Reports/r.report/content.json" in names
+    assert "b1/content/Reports/data/a.csv" in names
+
+
+def test_build_fails_on_bad_content(tmp_path):
+    repo = _repo(tmp_path, {"ETL/a.job/job.yaml": "code: x\n"})   # дубль джоба из jobs/config.yaml
+    with pytest.raises(RuntimeError, match="ETL/a"):
+        build.run_build(repo, build_name="b1", out_dir=str(tmp_path / "out"), log=_quiet)
+    assert not os.path.exists(str(tmp_path / "out"))
+
+
+def test_release_dry_run_validates_content(tmp_path):
+    from amldeploy import release
+    from amldeploy.content_tree import ContentError
+    from amldeploy.settings import resolve_settings
+    repo = _repo(tmp_path, {"R/x.report/content.json": "{}"})
+    path = build.run_build(repo, build_name="b2", out_dir=str(tmp_path / "out"), log=_quiet)
+    settings = resolve_settings(custom_config_root=str(tmp_path / "cc"))
+    assert release.dry_run_archive(settings, path, log=_quiet) == ("b2", 0)
+
+    # тот же архив, но content.json испорчен (build бы его не пропустил) -> dry-run останавливается
+    unpacked = str(tmp_path / "u")
+    with tarfile.open(path) as t:
+        t.extractall(unpacked)
+    write_tree(unpacked, {"b2/content/R/x.report/content.json": "{broken"})
+    bad = str(tmp_path / "bad.tar.gz")
+    with tarfile.open(bad, "w:gz") as t:
+        t.add(os.path.join(unpacked, "b2"), arcname="b2")
+    with pytest.raises(ContentError, match="JSON"):
+        release.dry_run_archive(settings, bad, log=_quiet)
+
+
+def test_cleanup_history_warns_about_content_job_retention(tmp_path):
+    from amldeploy.viya import history
+    b = _build(tmp_path, content={"ETL/b.job/job.yaml": "code: x\nexpires_after: P30D\n"})
+    project = project_config.load_from_dir(b)
+    lines = []
+    history._warn_longer_retention(project, b, "P1D", lines.append)
+    assert any("ETL/b (P30D)" in line for line in lines), lines
+
+
+def test_example_content_project_loads():
+    example = os.path.join(os.path.dirname(__file__), "..", "..", "examples", "content")
+    m = _load(example)
+    assert m.root_folder_path == "/Public/Example" and m.managed_folders == ["Reports"]
+    assert sorted(r.name for r in m.content.reports) == ["Client's report", "Example"]
+    assert [(f.folder, f.name, f.content_type) for f in m.content.files] == [("Reports/data", "limits.csv", "text/csv")]
+    assert [(mod["folder_name"], [j["name"] for j in mod["jobs"]]) for mod in m.config["modules"]] == [("ETL", ["hello"])]

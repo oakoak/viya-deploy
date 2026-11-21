@@ -1,4 +1,11 @@
-"""Работа с папками SAS Content: поиск/создание по абсолютному пути, листинг содержимого."""
+"""Работа с папками SAS Content: поиск/создание по абсолютному пути, листинг содержимого, тип члена папки.
+
+Имена в фильтрах экранируются (B5, viya/filters.py)."""
+from amldeploy.viya import filters
+
+# тип члена папки: по contentType, а если его нет — по префиксу uri (фикстуры фазы 2, стенд Viya 3.5)
+_URI_KINDS = (("/folders/folders/", "folder"), ("/reports/reports/", "report"), ("/files/files/", "file"),
+              ("/jobDefinitions/definitions/", "jobDefinition"))
 
 
 def get_folder_by_path(client, path):
@@ -10,13 +17,26 @@ def member_uri(member):
     return member["uri"]
 
 
+def member_kind(member):
+    """folder | report | file | jobDefinition | другой contentType | None."""
+    uri = member.get("uri") or ""
+    by_uri = next((kind for prefix, kind in _URI_KINDS if uri.startswith(prefix)), None)
+    return member.get("contentType") or by_uri
+
+
+def is_job_service_file(member):
+    """Служебный файл джоба (форма, подсказки: typeDefName file_jobForm / file_jobPrompts и любые другие
+    typeDefName у файлов) — такие члены папки инструмент не удаляет никогда."""
+    return member_kind(member) == "file" and bool(member.get("typeDefName"))
+
+
 def get_by_uri(client, uri):
     return client.get_json_with_etag(uri)
 
 
 def get_root_level_folder(client, name):
     """Папка верхнего уровня по имени (у '/' нет собственного id, поэтому members/@item не подходят)."""
-    items = client.get_all_items("/folders/folders", params={"filter": f"eq(name,'{name}')"})
+    items = client.get_all_items("/folders/folders", params={"filter": filters.eq("name", name)})
     return items[0] if items else None
 
 
@@ -25,7 +45,7 @@ def create_root_level_folder(client, name):
 
 
 def get_subfolder(client, parent_folder_uri, name):
-    items = client.get_all_items(f"{parent_folder_uri}/members", params={"filter": f"eq(name,'{name}')"})
+    items = client.get_all_items(f"{parent_folder_uri}/members", params={"filter": filters.eq("name", name)})
     if not items:
         return None
     full, _ = get_by_uri(client, member_uri(items[0]))
@@ -68,6 +88,17 @@ def resolve_folder_path(client, path, dry_run=False, log=print):
         current_uri = f"/folders/folders/{sub['id']}"
 
     return current_uri, action
+
+
+def find_folder_uri(client, path):
+    """uri папки по абсолютному пути или None, если какого-то уровня нет; ничего не создаёт и не пишет в лог."""
+    current_uri = None
+    for seg in [s for s in path.strip("/").split("/") if s]:
+        sub = get_root_level_folder(client, seg) if current_uri is None else get_subfolder(client, current_uri, seg)
+        if sub is None:
+            return None
+        current_uri = f"/folders/folders/{sub['id']}"
+    return current_uri
 
 
 def ensure_folder_path(client, path, log=print):

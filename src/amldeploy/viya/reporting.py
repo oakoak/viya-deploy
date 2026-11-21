@@ -15,6 +15,11 @@ class Report:
             "schedule_would_create": 0, "schedule_would_update": 0, "schedule_would_remove": 0,
             # действия над самим jobRequest (сейчас — срок хранения запусков expiresAfter, PUT на месте)
             "request_expires_updated": 0, "request_would_update_expires": 0,
+            # отчёты VA и файлы SAS Content (фаза 2): в dry-run created/updated/skipped — «что будет сделано»,
+            # удаление — *_would_delete
+            "report_created": 0, "report_updated": 0, "report_skipped": 0, "report_deleted": 0,
+            "report_would_delete": 0,
+            "file_created": 0, "file_updated": 0, "file_skipped": 0, "file_deleted": 0, "file_would_delete": 0,
         }
         self.folders = {}              # folder_name -> {path, action: exists|created|would_create}
         self.unexpected_members = {}   # folder_name -> [member summary]
@@ -29,6 +34,10 @@ class Report:
         # перевод под управление (--takeover-id): [{id, name, kind, job_key, status, error?, note?, backup?}]
         # status: deleted | would_delete | already_done | skipped (наш джоб не задеплоен) | failed
         self.takeovers = []
+        # отчёты и файлы: [{kind: report|file, path (папка от root_folder_path), name, action, error?, note?}]
+        self.content = []
+        # отчёты/файлы в managed_folders, которых нет в сборке: folder -> [{kind, name, uri, createdBy, ...}]
+        self.content_unexpected = {}
 
     def _module(self, folder_name):
         for m in self.modules:
@@ -102,6 +111,21 @@ class Report:
             self.summary["failed"] += 1
         self.takeovers.append(entry)
 
+    def add_content_result(self, kind, path, name, action, error=None, note=None):
+        entry = {"kind": kind, "path": path, "name": name, "action": action}
+        if error:
+            entry["error"] = error
+            self.summary["failed"] += 1
+        elif action:
+            self.summary[f"{kind}_{action}"] += 1
+        if note:
+            entry["note"] = note
+        self.content.append(entry)
+
+    def set_content_unexpected(self, folder, members):
+        if members:
+            self.content_unexpected[folder] = members
+
     def to_dict(self):
         return {
             "dry_run": self.dry_run,
@@ -116,6 +140,8 @@ class Report:
             "would_delete": self.would_delete,
             "preflight": self.preflight,
             "takeovers": self.takeovers,
+            "content": self.content,
+            "content_unexpected": self.content_unexpected,
         }
 
     def to_text(self):
@@ -135,6 +161,8 @@ class Report:
                     sched = f", schedule={job['schedule_action']}" if job["schedule_action"] else ""
                     req = f", jobRequest={job['request_action']}" if job.get("request_action") else ""
                     lines.append(f"  [{job['job_name']}] definition={job['definition_action']}{sched}{req}")
+
+        lines.extend(self._content_lines())
 
         if self.unexpected_members:
             lines.append("\n--- Лишние объекты в папках ---")
@@ -182,6 +210,21 @@ class Report:
             lines.append(f"{k}: {v}")
 
         return "\n".join(lines)
+
+    def _content_lines(self):
+        if not self.content and not self.content_unexpected:
+            return []
+        lines = ["\n--- Отчёты и файлы ---"]
+        for c in self.content:
+            where = f"{c['path']}/{c['name']}" if c["path"] else c["name"]
+            line = f"  [{c['kind']}] {where}: " + (f"ОШИБКА: {c['error']}" if c.get("error") else str(c["action"]))
+            if c.get("note"):
+                line += f" ({c['note']})"
+            lines.append(line)
+        for folder, members in self.content_unexpected.items():
+            lines.append(f"  лишние в управляемой папке {folder or '/'} (удаляются только с --allow-delete): "
+                         f"{[m['kind'] + ' ' + m['name'] for m in members]}")
+        return lines
 
     def _preflight_lines(self):
         pre = self.preflight

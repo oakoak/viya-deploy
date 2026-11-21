@@ -588,7 +588,9 @@ def test_deploy_run_passes_insecure(monkeypatch, tmp_path, settings_insecure, ar
         captured["url"] = env_values.get("VIYA_URL")
         raise _Stop()
 
-    monkeypatch.setattr(deploy_mod, "load_and_validate", lambda *a, **k: {"root_folder_path": "/x", "modules": []})
+    monkeypatch.setattr(deploy_mod.model_mod, "load_from_build",
+                        lambda *a, **k: deploy_mod.model_mod.DeployModel({"root_folder_path": "/x", "modules": []},
+                                                                         None, []))
     monkeypatch.setattr(deploy_mod.ViyaClient, "from_env", staticmethod(fake_from_env))
     with pytest.raises(_Stop):
         deploy_mod.run(settings, insecure=arg, log=_quiet, config_path="c", schema_path="s")

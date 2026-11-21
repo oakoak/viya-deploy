@@ -18,8 +18,13 @@ API-запросы идут через один requests.Session (пул сое�
   в fetch_token, итого не более 4 попыток). API-запросы POST/PUT/DELETE при ответах сервера
   (включая 5xx) не повторяются; при ошибке УСТАНОВКИ соединения (запрос ещё не отправлен) urllib3
   повторяет любой метод — это безопасно.
+- Контент (фаза 2): send() — запрос с сырыми байтами и своими Accept/Content-Type на каждый запрос (content
+  отчёта читается только с Accept application/vnd.sas.report.content+json, на общий _ACCEPT Viya 3.5 отвечает
+  415); check() — 412 -> PreconditionFailed (вызывающий перечитывает и сравнивает заново), 428 ->
+  PreconditionRequired (ошибка), прочие 4xx/5xx -> requests.HTTPError.
 """
 import base64
+import json
 import os
 import time
 import warnings
@@ -38,6 +43,23 @@ RETRY_TOTAL = 3
 RETRY_BACKOFF = 0.5
 RETRY_STATUSES = (502, 503, 504)
 _sleep = time.sleep  # подменяется в тестах
+
+
+class PreconditionFailed(Exception):
+    """HTTP 412: ETag в If-Match устарел — объект изменили после нашего чтения."""
+
+    def __init__(self, response):
+        super().__init__(f"HTTP 412 Precondition Failed: {response.request.method} {response.url}")
+        self.response = response
+
+
+class PreconditionRequired(RuntimeError):
+    """HTTP 428: сервер требует If-Match, а запрос ушёл без него."""
+
+    def __init__(self, response):
+        super().__init__(f"HTTP 428 Precondition Required (сервер требует If-Match): {response.request.method} "
+                         f"{response.url}: {response.text[:300]}")
+        self.response = response
 
 
 class _Session(requests.Session):
@@ -174,6 +196,32 @@ class ViyaClient:
         if extra:
             headers.update(extra)
         return headers
+
+    def send(self, method, uri, params=None, data=None, json_body=None, accept=None, content_type=None,
+             headers=None):
+        """Запрос по uri (относительно host) без разбора ответа. data — сырые байты тела, json_body — JSON.
+        Accept — свой на каждый запрос (по умолчанию _ACCEPT); Content-Type — только если есть тело
+        (content_type, иначе application/json). headers — дополнительные (If-Match, Content-Disposition)."""
+        h = {"Authorization": f"Bearer {self.token}", "Accept": accept or _ACCEPT}
+        if json_body is not None:
+            data = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            content_type = content_type or "application/json"
+        if data is not None:
+            h["Content-Type"] = content_type or "application/json"
+        if headers:
+            h.update(headers)
+        return self.session.request(method, f"{self.host}{uri}", params=params, data=data, headers=h,
+                                    timeout=self.timeout)
+
+    @staticmethod
+    def check(resp):
+        """412 -> PreconditionFailed, 428 -> PreconditionRequired, прочие ошибки -> HTTPError; иначе resp."""
+        if resp.status_code == 412:
+            raise PreconditionFailed(resp)
+        if resp.status_code == 428:
+            raise PreconditionRequired(resp)
+        resp.raise_for_status()
+        return resp
 
     def get_json(self, uri, params=None, extra_headers=None):
         """GET по абсолютному uri (относительно host). Возвращает None на 404."""

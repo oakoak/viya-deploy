@@ -14,6 +14,9 @@ legacy-дефолты формата v2 (amldeploy/legacy.py) — так раб�
     managed_by: fraud_deploy         # метка properties.managedBy наших jobRequest
     default_timezone: UTC            # timezone расписаний без явного timezone
     job_expires_after: P7D           # срок хранения запусков (jobRequest.expiresAfter), ISO 8601
+    root_folder_path: /Projects/X    # корень SAS Content проекта (для content/; в jobs-конфиге — тот же или нет)
+    content_dir: content             # дерево content/ (фаза 2); читается, только если лежит в content_dirs
+    managed_folders: [Reports]       # папки от root_folder_path, где --allow-delete удаляет наши отчёты/файлы
 
 Дефолты (файла нет или ключ не задан) — legacy.py; dist_dir — DEFAULT_DIST_DIR; project,
 jobs_schema, default_timezone — не заданы; job_expires_after — DEFAULT_JOB_EXPIRES_AFTER
@@ -21,7 +24,11 @@ jobs_schema, default_timezone — не заданы; job_expires_after — DEFAU
 наших джобов нет. В джобе срок переопределяется ключом expires_after jobs-конфига. Пример — examples/aml/deploy.yaml.
 
 Неизвестные ключи — ошибка (опечатка не должна тихо давать дефолт). Все пути — относительные,
-через '/', без '..'.
+через '/', без '..' (кроме root_folder_path — абсолютного пути SAS Content).
+
+jobs_config, заданный явно, обязан лежать в content_dirs; дефолтный (legacy) — нет: проект только с деревом
+content/ живёт без jobs-конфига. Короткий путь '/My Folder/...' в root_folder_path и managed_folders — ошибка:
+на Viya 3.5 он не резолвится (404), нужен полный '/Users/<user>/My Folder/...'.
 """
 import os
 import re
@@ -37,7 +44,12 @@ DEFAULT_DIST_DIR = "dist"
 _RESERVED_TOP = {"BUILD_INFO", PROJECT_FILE}
 
 KEYS = ("project", "content_dirs", "jobs_config", "jobs_schema", "dist_dir", "managed_by",
-        "default_timezone", "job_expires_after")
+        "default_timezone", "job_expires_after", "root_folder_path", "content_dir", "managed_folders")
+
+DEFAULT_CONTENT_DIR = "content"
+MY_FOLDER = "My Folder"
+MY_FOLDER_HINT = ("короткий путь '/My Folder/...' на Viya 3.5 не резолвится — укажите полный путь "
+                  "'/Users/<user>/My Folder/...'")
 
 DEFAULT_JOB_EXPIRES_AFTER = "P7D"
 
@@ -98,7 +110,8 @@ def package_schema_path():
 class ProjectConfig:
     def __init__(self, exists=False, project=None, content_dirs=None, jobs_config=None,
                  jobs_schema=None, dist_dir=None, managed_by=None, default_timezone=None,
-                 job_expires_after=None, source=PROJECT_FILE):
+                 job_expires_after=None, source=PROJECT_FILE, root_folder_path=None, content_dir=None,
+                 managed_folders=None):
         self.exists = exists
         self.source = source
         self.project = project
@@ -111,6 +124,9 @@ class ProjectConfig:
         if job_expires_after is None:
             job_expires_after = DEFAULT_JOB_EXPIRES_AFTER if exists else legacy.JOB_EXPIRES_AFTER
         self.job_expires_after = job_expires_after
+        self.root_folder_path = root_folder_path
+        self.content_dir = content_dir if content_dir is not None else DEFAULT_CONTENT_DIR
+        self.managed_folders = list(managed_folders or [])
 
     def __repr__(self):
         fields = ", ".join(f"{k}={getattr(self, k)!r}" for k in ("exists",) + KEYS)
@@ -129,6 +145,16 @@ class ProjectConfig:
             return False
         return not (isinstance(config_version, int) and not isinstance(config_version, bool)
                     and config_version > legacy.FORMAT_VERSION_V2)
+
+    def content_packaged(self):
+        """Дерево content_dir попадает в сборку (его первый сегмент — один из content_dirs)."""
+        return self.content_dir.split("/", 1)[0] in self.content_dirs
+
+    def content_root(self, build_dir):
+        """Каталог дерева content/ в сборке или None, если оно не упаковывается."""
+        if not self.content_packaged():
+            return None
+        return os.path.join(build_dir, *self.content_dir.split("/"))
 
     def config_path(self, build_dir):
         return os.path.join(build_dir, *self.jobs_config.split("/"))
@@ -214,6 +240,41 @@ def _expires_after(value, source):
     return value
 
 
+def starts_with_my_folder(path):
+    """'/My Folder', '/My Folder/x', 'My Folder/x' — короткий путь к личной папке."""
+    return path.strip("/").split("/", 1)[0] == MY_FOLDER
+
+
+def check_content_path(path, what):
+    """Ошибка для короткого '/My Folder/...' (общая для deploy.yaml и jobs-конфига)."""
+    if isinstance(path, str) and starts_with_my_folder(path):
+        raise ProjectConfigError(f"{what}: {path!r} — {MY_FOLDER_HINT}")
+
+
+def _root_folder_path(value, source):
+    if not isinstance(value, str) or not value.startswith("/") or not value.strip("/") or "\n" in value:
+        raise _err(source, f"root_folder_path: ожидается абсолютный путь SAS Content ('/Projects/X'), "
+                           f"получено {value!r}")
+    check_content_path(value, f"{source}: root_folder_path")
+    return "/" + "/".join(s for s in value.split("/") if s)
+
+
+def _managed_folders(value, source):
+    if not isinstance(value, list):
+        raise _err(source, f"managed_folders: ожидается список папок от root_folder_path, получено {value!r}")
+    result = []
+    for item in value:
+        if isinstance(item, str):
+            check_content_path(item, f"{source}: managed_folders")
+            if item.startswith("/"):
+                raise _err(source, f"managed_folders: {item!r} — путь задаётся от root_folder_path, без '/' в начале")
+        rel = _rel_path(item, "managed_folders", source)
+        if rel in result:
+            raise _err(source, f"managed_folders: папка {rel!r} указана дважды")
+        result.append(rel)
+    return result
+
+
 def parse(data, source=PROJECT_FILE):
     """Проверить разобранный YAML (None = пустой файл) и вернуть ProjectConfig."""
     if data is None:
@@ -241,10 +302,22 @@ def parse(data, source=PROJECT_FILE):
         kw["default_timezone"] = _timezone(data["default_timezone"], source)
     if "job_expires_after" in data:
         kw["job_expires_after"] = _expires_after(data["job_expires_after"], source)
+    if data.get("root_folder_path") is not None:
+        kw["root_folder_path"] = _root_folder_path(data["root_folder_path"], source)
+    if "content_dir" in data:
+        kw["content_dir"] = _rel_path(data["content_dir"], "content_dir", source)
+    if data.get("managed_folders") is not None:
+        kw["managed_folders"] = _managed_folders(data["managed_folders"], source)
     config = ProjectConfig(**kw)
 
+    if "content_dir" in data and not config.content_packaged():
+        raise _err(source, f"content_dir: '{config.content_dir}' должен лежать в одном из content_dirs "
+                           f"({', '.join(config.content_dirs)}), иначе не попадёт в сборку")
     for key in ("jobs_config", "jobs_schema"):
         value = getattr(config, key)
+        # дефолтный jobs_config вне content_dirs — проект без jobs-конфига (только content/)
+        if key == "jobs_config" and key not in data:
+            continue
         if value is not None and not config.in_content_dirs(value):
             raise _err(source, f"{key}: '{value}' должен лежать внутри одного из content_dirs "
                                f"({', '.join(config.content_dirs)}), иначе не попадёт в сборку")

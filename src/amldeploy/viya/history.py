@@ -287,7 +287,18 @@ def _warn_longer_retention(project, build_dir, older_than, log):
                 for j in (m.get("jobs") or []) if isinstance(j, dict)]
     except (OSError, yaml.YAMLError, AttributeError) as e:
         log(f"[cleanup] jobs-конфиг активной сборки не прочитан ({type(e).__name__}), сроки джобов не сверены")
-        return
+        jobs = []
+    # джобы из дерева content/ (фаза 2)
+    content_root = project.content_root(build_dir) if hasattr(project, "content_root") else None
+    if content_root:
+        from amldeploy import content_tree
+        try:
+            tree = content_tree.scan_dir(content_root)
+        except content_tree.ContentError as e:
+            log(f"[cleanup] дерево content/ активной сборки не прочитано ({e}), сроки его джобов не сверены")
+            tree = None
+        if tree is not None:
+            jobs += [(folder, j) for folder in sorted(tree.jobs) for j in tree.jobs[folder]]
     longer = []
     for folder, job in jobs:
         expires = job.get("expires_after", default)

@@ -1,0 +1,120 @@
+"""
+Одна модель деплоя (фаза 2): jobs-конфиг (jobs/config.yaml, как раньше) + дерево content/ (content_tree.py).
+
+- Джобы из content/<папка>/<имя>.job/ становятся джобами модуля folder_name=<папка>: каждый проверяется той же
+  схемой пакета и получает те же дефолты, что джоб jobs-конфига (loader.validate_dict на конфиге из одного
+  модуля, version 3: timezone расписания — из джоба или default_timezone, legacy-дефолта нет). Ошибка — с путём
+  к каталогу джоба.
+- Один джоб (папка + имя) в обоих источниках — ошибка: при build до упаковки, на сервере до запросов в Viya.
+- Бизнес-правила (уникальность приёмника load-джобов и т.п.) проверяются ещё раз на сведённой модели.
+- root_folder_path: из deploy.yaml и/или jobs-конфига; если заданы оба — должны совпадать. Для content/ и
+  managed_folders он обязателен.
+- Jobs-конфиг необязателен, если есть дерево content/ (проект только с отчётами и файлами); без обоих — ошибка.
+
+Сборка v2 без deploy.yaml дерева content/ не имеет (content не входит в legacy content_dirs) — поведение
+прежнее.
+"""
+import copy
+import os
+
+import yaml
+
+from amldeploy import content_tree, project_config
+from amldeploy.viya.config import loader
+
+CONTENT_JOBS_VERSION = 3
+
+
+class DeployModel:
+    def __init__(self, config, content, managed_folders):
+        self.config = config                    # dict: version, root_folder_path, modules (сведённые джобы)
+        self.content = content                  # ContentTree или None
+        self.managed_folders = managed_folders  # пути от root_folder_path
+
+    @property
+    def root_folder_path(self):
+        return self.config.get("root_folder_path")
+
+    def content_names_in(self, folder):
+        """Имена наших объектов из content/ в папке folder (от root_folder_path) — для cleanup джобов."""
+        return self.content.names_in(folder) if self.content is not None else set()
+
+
+def _package_schema():
+    with open(project_config.package_schema_path(), "r", encoding="utf-8") as f:
+        return yaml.safe_load(f.read())
+
+
+def _norm_root(path):
+    return "/" + "/".join(s for s in path.split("/") if s) if isinstance(path, str) else path
+
+
+def _root(project, jobs):
+    from_jobs = _norm_root(jobs["root_folder_path"]) if jobs else None
+    from_project = project.root_folder_path
+    if from_jobs and from_project and from_jobs != from_project:
+        raise RuntimeError(f"root_folder_path в {project.source} ('{from_project}') и в {project.jobs_config} "
+                           f"('{from_jobs}') различаются — оставьте один корень")
+    return from_project or from_jobs
+
+
+def combine(project, jobs, tree, missing_jobs=None):
+    """jobs — проверенный jobs-конфиг (dict) или None; tree — ContentTree или None."""
+    if tree is not None and not (tree.reports or tree.files or tree.jobs):
+        tree = None
+    if jobs is None and tree is None:
+        raise RuntimeError(f"jobs-конфиг '{missing_jobs or project.jobs_config}' не найден, а дерева "
+                           f"{project.content_dir}/ в сборке нет — деплоить нечего")
+    root = _root(project, jobs)
+    if root is None and (tree is not None or project.managed_folders):
+        raise RuntimeError(f"root_folder_path не задан: для {project.content_dir}/ и managed_folders укажите его "
+                           f"в {project.source}")
+
+    modules = copy.deepcopy(jobs["modules"]) if jobs else []
+    by_folder = {m["folder_name"]: m for m in modules}
+    if tree is not None and tree.jobs:
+        schema = _package_schema()
+        for folder in sorted(tree.jobs):
+            for job in tree.jobs[folder]:
+                source = f"{project.content_dir}/{tree.job_sources[(folder, job['name'])]}"
+                single = {"version": CONTENT_JOBS_VERSION, "root_folder_path": root,
+                          "modules": [{"folder_name": folder, "jobs": [copy.deepcopy(job)]}]}
+                try:
+                    checked = loader.validate_dict(single, schema, default_timezone=project.default_timezone)
+                except RuntimeError as e:
+                    # путь внутри синтетического конфига ничего не говорит пользователю — убираем
+                    detail = str(e).replace("modules/0/jobs/0/", "").replace("modules/0/jobs/0: ", "")
+                    raise RuntimeError(f"{source}/{content_tree.JOB_FILE}: {detail}")
+                module = by_folder.get(folder)
+                if module is None:
+                    module = {"folder_name": folder, "jobs": []}
+                    by_folder[folder] = module
+                    modules.append(module)
+                if any(j.get("name") == job["name"] for j in module["jobs"]):
+                    raise RuntimeError(f"джоб '{folder}/{job['name']}' задан и в {project.jobs_config}, и в "
+                                       f"{source} — оставьте один источник")
+                module["jobs"].append(checked["modules"][0]["jobs"][0])
+
+    config = {"version": jobs["version"] if jobs else CONTENT_JOBS_VERSION, "root_folder_path": root,
+              "modules": modules}
+    loader.validate_business_rules(config)
+    return DeployModel(config, tree, list(project.managed_folders))
+
+
+def load_from_build(project, build_dir, config_path=None, schema_path=None):
+    """Сервер: сборка build_dir (current/, целевая или распакованная). config_path/schema_path — явные пути
+    jobs-конфига и схемы (иначе из deploy.yaml сборки)."""
+    config_path = config_path or project.config_path(build_dir)
+    jobs = None
+    if os.path.isfile(config_path):
+        schema_path = schema_path or project.schema_path(build_dir)
+        jobs = loader.load_and_validate(config_path, schema_path, default_timezone=project.default_timezone)
+    root = project.content_root(build_dir)
+    tree = content_tree.scan_dir(root) if root else None
+    return combine(project, jobs, tree, missing_jobs=config_path)
+
+
+def load_from_git(project, repo_root, git_ref, jobs):
+    """build: jobs — уже проверенный jobs-конфиг из git-ref (или None, если его нет); дерево — из того же ref."""
+    tree = content_tree.scan_git(repo_root, git_ref, project.content_dir) if project.content_packaged() else None
+    return combine(project, jobs, tree, missing_jobs=f"{git_ref}:{project.jobs_config}")

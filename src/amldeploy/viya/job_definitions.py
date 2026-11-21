@@ -1,12 +1,12 @@
 """CRUD job definitions. Версия объекта — забота сервера, мы её никогда не задаём и не увеличиваем сами."""
-from amldeploy.viya import folders
+from amldeploy.viya import filters, folders
 
 CONTENT_KEYS = ["name", "description", "type", "code", "parameters"]
 
 
 def find_job_in_folder(client, folder_uri, name):
     """Найти job definition по имени среди членов папки. Ошибка, если найдено более одного совпадения."""
-    items = client.get_all_items(f"{folder_uri}/members", params={"filter": f"eq(name,'{name}')"})
+    items = client.get_all_items(f"{folder_uri}/members", params={"filter": filters.eq("name", name)})
     if len(items) > 1:
         raise RuntimeError(f"Найдено более одного job'а с именем '{name}' в папке деплоя: {[i['uri'] for i in items]}")
     return items[0] if items else None

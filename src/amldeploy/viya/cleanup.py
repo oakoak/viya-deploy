@@ -1,5 +1,12 @@
-"""Лишние файлы/папки внутри папок SAS Content, которыми мы управляем (root_folder_path/модуль)."""
+"""Лишние файлы/папки внутри папок SAS Content, которыми мы управляем (root_folder_path/модуль).
+
+С фазы 2 отчёты и файлы здесь не считаются: ими владеет шаг content (viya/content.py) и только в
+managed_folders из deploy.yaml. Служебные файлы джобов (typeDefName) не считаются никогда. Наши объекты из
+дерева content/ в той же папке передаются в expected_names."""
 from amldeploy.viya import folders
+
+# типы, которыми владеет шаг content (viya/content.py), а не cleanup модулей джобов
+CONTENT_KINDS = ("report", "file")
 
 
 def summarize_member(member):
@@ -15,7 +22,8 @@ def summarize_member(member):
 
 def find_unexpected_members(client, folder_uri, expected_names, log=print):
     members = folders.get_folder_members(client, folder_uri)
-    unexpected = [m for m in members if m["name"] not in expected_names]
+    unexpected = [m for m in members if m["name"] not in expected_names
+                  and folders.member_kind(m) not in CONTENT_KINDS and not folders.is_job_service_file(m)]
     if unexpected:
         log(f"[folder] ВНИМАНИЕ: найдены объекты не из конфига: {[m['name'] for m in unexpected]}")
     else:

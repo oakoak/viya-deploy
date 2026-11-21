@@ -14,6 +14,7 @@ properties:
     type: integer
     minimum: 1
   root_folder_path:
+    description: "Корневая папка SAS Content проекта, абсолютный путь. Короткий '/My Folder/...' запрещён (на Viya 3.5 не резолвится) — пишите '/Users/<user>/My Folder/...'. Если root_folder_path задан и в deploy.yaml, значения должны совпадать."
     type: string
     minLength: 1
   modules:
@@ -25,6 +26,7 @@ properties:
       additionalProperties: false
       properties:
         folder_name:
+          description: "Папка модуля от root_folder_path; может быть вложенной ('A/B') — так задаются джобы из дерева content/<папка>/<имя>.job/."
           type: string
           minLength: 1
         jobs:

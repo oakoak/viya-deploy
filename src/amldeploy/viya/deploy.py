@@ -35,9 +35,10 @@ import requests
 
 from amldeploy import audit_log, project_config
 from amldeploy.env_file import load_env
-from amldeploy.viya import cleanup, folders, job_definitions, job_requests, load_jobs, orphans, preflight, scheduler
+from amldeploy.viya import (cleanup, content, folders, job_definitions, job_requests, load_jobs, orphans, preflight,
+                            scheduler)
 from amldeploy.viya.client import ViyaClient
-from amldeploy.viya.config.loader import load_and_validate
+from amldeploy.viya.config import model as model_mod
 from amldeploy.viya.folders import resolve_folder_path
 from amldeploy.viya.reporting import Report
 
@@ -143,8 +144,7 @@ def preflight_build(settings, build_dir, adopt=(), takeover_ids=(), insecure=Fal
     (ошибки — в summary.failed). Без load-джобов и флагов --adopt/--takeover-id — только валидация
     конфига, в Viya не обращается и run не вызывает."""
     project = project_config.load_from_dir(build_dir)
-    config = load_and_validate(project.config_path(build_dir), project.schema_path(build_dir),
-                               default_timezone=project.default_timezone)
+    config = model_mod.load_from_build(project, build_dir).config
     if not adopt and not takeover_ids and not any(preflight.load_jobs_of(config)):
         log("[preflight] load-джобов в сборке нет — проверка Viya до переключения не нужна")
         return Report()
@@ -161,15 +161,18 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
     project = project_config.load_from_dir(build_dir)
     managed_by = project.managed_by
     config_path = config_path or project.config_path(build_dir)
-    schema_path = schema_path or project.schema_path(build_dir)
     report_prefix = report_prefix or settings.report_prefix
     if dry_run:
         report_prefix = f"{report_prefix}.dry-run"
     elif preflight_only:
         report_prefix = f"{report_prefix}.preflight"
 
-    config = load_and_validate(config_path, schema_path, default_timezone=project.default_timezone)
+    # jobs-конфиг + дерево content/ (фаза 2) -> одна модель; ошибки — до запросов в Viya
+    model = model_mod.load_from_build(project, build_dir, config_path, schema_path)
+    config = model.config
     log(f"[config] '{config_path}' загружен и провалидирован"
+        + (f", дерево {project.content_dir}/: отчётов {len(model.content.reports)}, файлов {len(model.content.files)}"
+           if model.content is not None else "")
         + (f" (проект '{project.project}')" if project.project else ""))
     report = Report(dry_run=dry_run)
 
@@ -273,7 +276,7 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                 report.add_job_result(folder_name, name, None, None, error=message)
                 job_errors.add(job_key)
 
-        expected_names = [job["name"] for job in jobs]
+        expected_names = [job["name"] for job in jobs] + sorted(model.content_names_in(folder_name))
         unexpected = cleanup.find_unexpected_members(client, folder_uri, expected_names, log=log)
         report.set_unexpected_members(folder_name, [cleanup.summarize_member(m) for m in unexpected])
 
@@ -289,6 +292,9 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     cleanup.delete_member(client, member)
                     report.add_deleted("member", member)
                     log(f"[cleanup] удалён лишний объект '{member['name']}'")
+
+    # отчёты и файлы дерева content/ + уборка managed_folders (фаза 2)
+    content.deploy(client, model, report, dry_run=dry_run, allow_delete=allow_delete, log=log)
 
     if pre.takeovers:
         log("\n--- Перевод под управление (--takeover-id) ---")
