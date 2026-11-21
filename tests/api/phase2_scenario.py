@@ -39,7 +39,8 @@ requests.Session.request обёрнут счётчиком: каждый HTTP-з
       нужным именем, в том числе не-ASCII (filename*=UTF-8''…), и contentType = присланному;
   A4  PUT /files/files/{id}/content с If-Match = ETag из GET content принимается, ETag меняется;
   A5  устаревший If-Match -> 412; PUT без If-Match у существующего объекта -> 428;
-  A6  DELETE /reports/reports/{id} и /files/files/{id} убирают объект и из members папки;
+  A6  DELETE /reports/reports/{id} и /files/files/{id}: GET объекта сразу -> 404, из members папки объект уходит
+      (с задержкой — проверка ждёт до MEMBERS_WAIT с, опрос каждые MEMBERS_POLL с);
   A7  поля, которые сервер меняет при PUT/GET content, покрыты REPORT_VOLATILE_KEYS;
   A8  content с источником, которого нет на стенде (Public.ZZ_EXAMPLE), сохраняется без ошибки.
 """
@@ -505,6 +506,22 @@ def step_s5():
 
 SUB_CSV = "p2_sub.csv"     # наш файл в Reports/Sub: делает вложенную подпапку частью сборки
 
+MEMBERS_WAIT = 30          # с: список members папки в Viya обновляется после DELETE с задержкой (стенд, s6)
+MEMBERS_POLL = 2.5         # с: интервал опроса members
+
+
+def wait_members(furi, expected, timeout=MEMBERS_WAIT, poll=MEMBERS_POLL):
+    """Имена членов папки furi, опрашивая members каждые poll с, пока они не станут равны expected (список имён,
+    порядок не важен) или не истечёт timeout. Возвращает (имена, секунд ожидания) — последний увиденный список."""
+    from amldeploy.viya import folders
+    start = time.time()
+    while True:
+        names = [m.get("name") for m in folders.get_folder_members(client(), furi)]
+        waited = round(time.time() - start, 1)
+        if sorted(names) == sorted(expected) or waited >= timeout:
+            return names, waited
+        time.sleep(poll)
+
 
 def step_s6():
     out("\n================ ШАГ 6: --allow-delete убирает лишнее во всём дереве под корнем проекта")
@@ -550,11 +567,21 @@ def step_s6():
                           f"/files/files/{d['extra_stray_file']}", f"/reports/reports/{d['extra_stray_report']}"]),
           f"DELETE только лишних (Reports/Sub и Stray): {dels} (A6)")
     check(not any(p.startswith("/folders/") for p in dels), "папки не удаляются")
-    sub_names = [m.get("name") for m in folders.get_folder_members(client(), sub_uri)]
+    # сам объект после DELETE — 404 сразу (в отличие от members папки, см. ниже)
+    for key in ("extra_sub_report", "extra_sub_file", "extra_stray_report", "extra_stray_file"):
+        uri = f"/files/files/{d[key]}" if "file" in key else f"/reports/reports/{d[key]}"
+        st, _, _ = req("GET", uri)
+        check(st == 404, f"GET {uri} ({key}) сразу после деплоя -> 404: {st} (A6)")
+    # members папки после DELETE обновляется с задержкой (стенд после c5aa2a1: 204 на DELETE, а GET members сразу
+    # после прогона ещё показывал объекты) — ждём до MEMBERS_WAIT с
+    sub_names, sub_wait = wait_members(sub_uri, [SUB_CSV])
     stray_uri = folder_uri(f"{S['root_path']}/Stray")
-    stray_names = [m.get("name") for m in folders.get_folder_members(client(), stray_uri)] if stray_uri else None
-    check(sub_names == [SUB_CSV], f"в Reports/Sub остался только наш файл из сборки: {sub_names}")
-    check(stray_names == [], f"папка Stray цела и пуста: {stray_names}")
+    stray_names, stray_wait = wait_members(stray_uri, []) if stray_uri else (None, 0)
+    out(f"  ожидание members: Reports/Sub {sub_wait} с, Stray {stray_wait} с")
+    check(sub_names == [SUB_CSV], f"в Reports/Sub остался только наш файл из сборки (ожидание до {MEMBERS_WAIT} с, "
+                                  f"прошло {sub_wait} с): {sub_names}")
+    check(stray_names == [], f"папка Stray цела и пуста (ожидание до {MEMBERS_WAIT} с, прошло {stray_wait} с): "
+                             f"{stray_names}")
     names = [m.get("name") for m in folders.get_folder_members(client(), furi)]
     check("p2_job_form" in names, "служебный файл джоба цел")
     check(_other_state() is not None, "чужой отчёт в Other (вне корня проекта) цел")

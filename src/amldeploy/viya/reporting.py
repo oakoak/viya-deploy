@@ -31,6 +31,8 @@ class Report:
         self.orphans = None            # dict из orphans.analyze()
         # срок хранения у наших сирот, которые в этом прогоне не удаляются: [{id, name, action[, error]}]
         self.orphan_requests_expires = []
+        # ошибки удаления наших сирот (--allow-delete-orphans): [{id, name, error}]
+        self.orphan_delete_errors = []
         self.deleted = []              # что реально удалили в этом прогоне (allow_delete)
         self.would_delete = []         # что было бы удалено (dry-run + allow_delete/allow_delete_orphans)
         # preflight load-джобов (viya/preflight.py): server_id, warnings, errors, foreign_loaders, takeovers
@@ -108,6 +110,10 @@ class Report:
             self.summary[f"request_{action}"] += 1
         self.orphan_requests_expires.append(entry)
 
+    def add_orphan_delete_error(self, item, error):
+        self.orphan_delete_errors.append({"id": item.get("id"), "name": item.get("name"), "error": error})
+        self.summary["failed"] += 1
+
     def add_deleted(self, kind, item):
         self.deleted.append({"kind": kind, "id": item.get("id"), "name": item.get("name")})
 
@@ -184,6 +190,7 @@ class Report:
             "member_errors": self.member_errors,
             "orphans": self.orphans,
             "orphan_requests_expires": self.orphan_requests_expires,
+            "orphan_delete_errors": self.orphan_delete_errors,
             "deleted": self.deleted,
             "would_delete": self.would_delete,
             "preflight": self.preflight,
@@ -258,6 +265,10 @@ class Report:
             for e in self.orphan_requests_expires:
                 detail = f"ОШИБКА: {e['error']}" if e.get("error") else e["action"]
                 lines.append(f"    {e['name']} (id={e['id']}): {detail}")
+        if self.orphan_delete_errors:
+            lines.append("  ошибки удаления наших orphan jobRequest:")
+            for e in self.orphan_delete_errors:
+                lines.append(f"    {e['name']} (id={e['id']}): ОШИБКА: {e['error']}")
 
         if self.deleted:
             lines.append("\n--- Удалено в этом прогоне ---")
@@ -289,7 +300,12 @@ class Report:
                 line += f" ({c['note']})"
             lines.append(line)
         for folder, members in self.content_unexpected.items():
-            hint = "уборка пропущена" if self.content_cleanup_skipped else "удаляются только с --allow-delete"
+            if self.content_cleanup_skipped:
+                hint = "уборка пропущена"
+            elif self.delete_guard and self.delete_guard.get("blocked"):
+                hint = "не удалены — сработал предохранитель --max-delete"
+            else:
+                hint = "удаляются только с --allow-delete"
             lines.append(f"  лишние в папке {folder or '/'} ({hint}): "
                          f"{[m['kind'] + ' ' + m['name'] for m in members]}")
         if self.content_cleanup_skipped:

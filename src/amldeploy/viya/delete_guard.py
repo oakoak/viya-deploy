@@ -29,6 +29,14 @@ def by_kind(planned):
     return counts
 
 
+def name_lines(planned, limit=50):
+    """Поимённый список запланированных удалений для лога: до limit строк «вид: имя», дальше «… и ещё N»."""
+    lines = [f"{p.kind}: {p.name}" for p in planned[:limit]]
+    if len(planned) > limit:
+        lines.append(f"… и ещё {len(planned) - limit}")
+    return lines
+
+
 def blocked_message(planned, limit, dry_run=False):
     """Текст ошибки, если удалений больше limit; иначе None."""
     count = len(planned)

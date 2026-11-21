@@ -288,3 +288,118 @@ def test_cli_rc_nonzero_when_guard_blocks(requests_mock, tmp_path, monkeypatch):
     assert cli.main(["--root", str(tmp_path), "--env-file", str(env), "deploy", "--allow-delete",
                      "--max-delete", "21"]) == 0
     assert len(deletes(requests_mock)) == 21
+
+
+# --------------------------------------------------------------------------- ревью c5aa2a1
+
+JOBS_SCHED = JOBS + '        expires_after: PT2H\n        schedule: {type: daily, every: 1, at: "03:30", timezone: UTC}\n'
+
+
+def _logger(lines):
+    return lambda *a, **_k: lines.append(" ".join(map(str, a)))
+
+
+def _our_request(fake, key="Reports/j1"):
+    return next(r for r in fake.reqs
+                if any(p["name"] == "jobKey" and p["value"] == key for p in r.get("properties") or []))
+
+
+@pytest.mark.parametrize("allow_delete_orphans", [True, False])
+def test_failed_definition_put_keeps_job_request_of_scheduled_job(requests_mock, tmp_path, allow_delete_orphans):
+    """1 (высокое): PUT определения джоба с расписанием упал (500) -> его живой jobRequest не сирота: не удаляется
+    (--allow-delete-orphans) и не получает срок хранения проекта вместо expires_after джоба."""
+    fake = fake_env()
+    first = run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=JOBS_SCHED)
+    assert first.summary["failed"] == 0, first.to_dict()
+    req = _our_request(fake)
+    assert req["expiresAfter"] == "PT2H"
+    def_id = next(d for d, v in fake.defs.items() if v["name"] == "j1")
+    orig = fake._mutate
+
+    def failing_put(method, path, request, context):
+        if method == "PUT" and path == f"/jobDefinitions/definitions/{def_id}":
+            context.status_code = 500
+            return {"message": "boom"}
+        return orig(method, path, request, context)
+    fake._mutate = failing_put
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY,
+                 jobs=JOBS_SCHED.replace("%put j1;", "%put j1 v2;"), allow_delete_orphans=allow_delete_orphans)
+    assert report.summary["failed"] == 1, report.to_dict()
+    muts = mutations(requests_mock)
+    assert muts == [("PUT", f"/jobDefinitions/definitions/{def_id}")]
+    assert _our_request(fake)["id"] == req["id"] and _our_request(fake)["expiresAfter"] == "PT2H"
+    data = report.to_dict()
+    assert data["orphans"]["our_orphan_requests"] == [] and data["orphan_requests_expires"] == []
+    assert data["deleted"] == []
+
+
+def test_dry_run_missing_module_folder_counts_like_real_run(requests_mock, tmp_path):
+    """2: папки модуля ещё нет, у джоба без расписания остался наш jobRequest. Реальный прогон снимает его по конфигу
+    (не уборка, предохранитель не считает) — dry-run должен посчитать так же (сирот нет)."""
+    fake = fake_env()
+    fake.add_req({"id": "old-req", "name": "j1", "jobDefinitionUri": "/jobDefinitions/definitions/gone",
+                  "properties": [{"name": "managedBy", "value": "deploy_job"},
+                                 {"name": "jobKey", "value": "Reports/j1"}]})
+    dry = run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=JOBS,
+              allow_delete_orphans=True, dry_run=True)
+    assert mutations(requests_mock) == []
+    real = run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=JOBS,
+               allow_delete_orphans=True)
+    assert real.summary["failed"] == 0, real.to_dict()
+    assert not [r for r in fake.reqs if r["id"] == "old-req"]
+    assert dry.to_dict()["delete_guard"]["count"] == real.to_dict()["delete_guard"]["count"] == 0
+    assert dry.to_dict()["would_delete"] == [] and dry.to_dict()["orphans"]["our_orphan_requests"] == []
+
+
+def test_orphan_expires_connection_error_is_reported_and_run_continues(requests_mock, tmp_path):
+    """3: сетевой сбой (ConnectionError) при сроке хранения сироты — ошибка в отчёте, остальные сироты обрабатываются."""
+    import requests
+    fake = _prepared(requests_mock, tmp_path, orphans=2)
+    fake.raise_on_get["/jobExecution/jobRequests/orph-00"] = requests.ConnectionError("connection reset")
+    report = _run(requests_mock, tmp_path, fake, allow_delete=False)
+    entries = {e["id"]: e for e in report.to_dict()["orphan_requests_expires"]}
+    assert entries["orph-00"]["action"] == "error" and "connection reset" in entries["orph-00"]["error"]
+    assert entries["orph-01"]["action"] == "expires_updated"
+    assert ("PUT", "/jobExecution/jobRequests/orph-01") in mutations(requests_mock)
+    assert report.summary["failed"] == 1
+    assert (tmp_path / "rep.json").exists()
+
+
+def test_orphan_delete_failure_is_reported_and_loop_continues(requests_mock, tmp_path):
+    """4: сбой удаления одной сироты (403) не обрывает цикл: ошибка в отчёте и failed, следующая удаляется."""
+    fake = _prepared(requests_mock, tmp_path, orphans=2)
+    fake.deny_delete["/jobExecution/jobRequests/orph-00"] = 403
+    report = _run(requests_mock, tmp_path, fake, allow_delete=False, allow_delete_orphans=True)
+    assert report.summary["failed"] == 1, report.to_dict()
+    assert ("DELETE", "/jobExecution/jobRequests/orph-01") in deletes(requests_mock)
+    assert [r["id"] for r in fake.reqs if r["id"].startswith("orph")] == ["orph-00"]
+    data = report.to_dict()
+    assert [d["id"] for d in data["deleted"]] == ["orph-01"]
+    (err,) = data["orphan_delete_errors"]
+    assert err["id"] == "orph-00" and "403" in err["error"]
+    assert "orph-00" in report.to_text() and "ОШИБКА" in report.to_text()
+
+
+def test_guard_blocked_content_hint(requests_mock, tmp_path):
+    """5: при сработавшем предохранителе подпись у лишних отчётов и файлов — про предохранитель."""
+    fake = _prepared(requests_mock, tmp_path, reports=21)
+    text = _run(requests_mock, tmp_path, fake).to_text()
+    assert "не удалены — сработал предохранитель --max-delete" in text
+    assert "удаляются только с --allow-delete" not in text
+
+
+def test_guard_blocked_logs_names(requests_mock, tmp_path):
+    """6: при срабатывании предохранителя в лог — поимённый список (до 50 строк, дальше «… и ещё N»)."""
+    fake = _prepared(requests_mock, tmp_path, reports=55)
+    lines = []
+    _run(requests_mock, tmp_path, fake, log=_logger(lines))
+    named = [line for line in lines if line.strip().startswith("report: ")]
+    assert len(named) == 50
+    assert any("… и ещё 5" in line for line in lines)
+
+    lines.clear()
+    fake = _prepared(requests_mock, tmp_path, reports=21)
+    _run(requests_mock, tmp_path, fake, log=_logger(lines))
+    assert len([line for line in lines if line.strip().startswith("report: ")]) == 21
+    assert not any("и ещё" in line for line in lines)
