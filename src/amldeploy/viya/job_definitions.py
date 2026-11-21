@@ -5,10 +5,14 @@ CONTENT_KEYS = ["name", "description", "type", "code", "parameters"]
 
 
 def find_job_in_folder(client, folder_uri, name):
-    """Найти job definition по имени среди членов папки. Ошибка, если найдено более одного совпадения."""
-    items = client.get_all_items(f"{folder_uri}/members", params={"filter": filters.eq("name", name)})
+    """Найти job definition по имени среди членов папки: and(eq(name,…),eq(contentType,'jobDefinition')) с
+    экранированием (B5), только type=child (ярлык на джоб вне папки — не наш) с точным именем. Ошибка, если
+    найдено более одного совпадения."""
+    flt = filters.and_(filters.eq("name", name), filters.eq("contentType", "jobDefinition"))
+    items = [m for m in client.get_all_items(f"{folder_uri}/members", params={"filter": flt})
+             if folders.member_kind(m) == "jobDefinition" and m.get("name") == name and folders.is_child(m)]
     if len(items) > 1:
-        raise RuntimeError(f"Найдено более одного job'а с именем '{name}' в папке деплоя: {[i['uri'] for i in items]}")
+        raise RuntimeError(f"Найдено более одного job'а с именем '{name}' в папке деплоя: {[i.get('uri') for i in items]}")
     return items[0] if items else None
 
 

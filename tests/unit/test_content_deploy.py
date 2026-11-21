@@ -553,26 +553,47 @@ def _foreign_everywhere(fake, sub_parent="Reports"):
     (DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]"), {".gitkeep": ""}),  # пустое
 ])
 def test_no_content_tree_no_content_cleanup_even_with_allow_delete(requests_mock, tmp_path, deploy, content):
-    """Защита от пустой сборки (аналог защиты 0 джобов): без дерева content/ отчёты и файлы не удаляются даже с
-    --allow-delete, анализ показывается, причина — в отчёте (content_cleanup_skipped)."""
+    """Защита от пустой сборки (аналог защиты 0 джобов; валидация фазы 2, №4): без дерева content/ (AML только с
+    джобами) отчёты и файлы не удаляются даже с --allow-delete, дерево под корнем не обходится вообще (0 GET members
+    вне папок модулей, ошибки листинга не возникают), причина — в отчёте (content_cleanup_skipped), лишних нет."""
     fake = fake_env()
     run(requests_mock, tmp_path, fake, content=content or {}, deploy=deploy, jobs=JOBS)
     # подпапка — не в папке модуля: лишние подпапки модуля убирает (как в v2) cleanup джобов, это не шаг content
     _foreign_everywhere(fake, sub_parent="Extra")
+    fake.deny_get["/folders/folders/extra/members"] = 403       # обход дерева дал бы ошибку листинга (rc=1)
     requests_mock.reset_mock()
     report = run(requests_mock, tmp_path, fake, content=content or {}, deploy=deploy, jobs=JOBS, allow_delete=True)
+    assert report.summary["failed"] == 0, report.to_dict()       # rc=0
+    assert [m for m in mutations(requests_mock) if m[0] == "DELETE"] == []
+    module = folder_id(fake, "Reports")
+    # листинги папок целиком (без filter): только папка модуля; поиск подпапок по пути — фильтром по имени
+    walked = [urlparse(r.url).path for r in requests_mock.request_history
+              if r.method == "GET" and urlparse(r.url).path.endswith("/members") and "filter" not in r.qs]
+    assert walked == [f"/folders/folders/{module}/members"], walked
+    data = report.to_dict()
+    skipped = data["content_cleanup_skipped"]
+    assert "content/" in skipped and "--allow-delete" in skipped and "не обходится" in skipped
+    assert skipped in report.to_text()
+    assert data["would_delete"] == []
+    assert data["content_unexpected"] == {} and data["content_folders_not_in_build"] == []
+    assert "удаляются только с --allow-delete" not in report.to_text()
+
+
+def test_v1_tree_with_only_job_dirs_does_not_clean_reports_and_files(requests_mock, tmp_path):
+    """Валидация фазы 2, №1: дерево content/ только из каталогов *.job/ — отчётов и файлов в сборке нет, уборка
+    отчётов и файлов под корнем не выполняется даже с --allow-delete (content_cleanup_skipped)."""
+    fake = fake_env()
+    content = {"Reports/j2.job/job.yaml": "code: '%put j2;'\n"}
+    run(requests_mock, tmp_path, fake, content=content)
+    _foreign_everywhere(fake, sub_parent="Extra")   # подпапки модуля — политика cleanup джобов, не шаг content
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content=content, allow_delete=True)
     assert report.summary["failed"] == 0, report.to_dict()
     assert [m for m in mutations(requests_mock) if m[0] == "DELETE"] == []
+    assert {"foreign-in", "sub-rep"} <= set(fake.reports) and {"old-csv", "extra-csv"} <= set(fake.files)
     data = report.to_dict()
-    assert "content/" in data["content_cleanup_skipped"] and "--allow-delete" in data["content_cleanup_skipped"]
-    assert data["content_cleanup_skipped"] in report.to_text()
-    assert data["would_delete"] == []
-    # анализ показывается
-    assert sorted((m["kind"], m["name"]) for m in data["content_unexpected"]["Reports"]) == [
-        ("file", "old.csv"), ("report", "Old report")]
-    assert [m["name"] for m in data["content_unexpected"]["Extra/Sub"]] == ["Sub report"]
-    assert data["content_unexpected"]["Extra"][0]["name"] == "extra.csv"
-    assert "Other" not in data["content_unexpected"]
+    assert data["content_cleanup_skipped"] and data["content_unexpected"] == {}
+    assert [j["job_name"] for m in data["modules"] for j in m["jobs"]] == ["j2"]
 
 
 def test_content_dir_explicit_without_tree_is_error_before_viya(requests_mock, tmp_path):
@@ -783,3 +804,130 @@ def test_13_content_disposition_non_ascii():
     assert "filename*=UTF-8''%D0%9B%D0%B8%D0%BC%D0%B8%D1%82%D1%8B%202026.csv" in value
     assert "filename*" not in content_mod.content_disposition("limits.csv")
     assert content_mod.content_disposition('a"b.csv') == 'attachment; filename="a\\"b.csv"'
+
+
+# --------------------------------------------------------------------------- валидация фазы 2 (№2, 3, 6, 7)
+
+
+JOBS_JOBS_ONLY_DEPLOY = DEPLOY.replace("content_dirs: [content]", "content_dirs: [jobs]")
+
+
+def test_v2_module_cleanup_never_deletes_references(requests_mock, tmp_path):
+    """Ярлык (type=reference) в папке модуля указывает на объект вне корня: cleanup модулей его не удаляет (иначе
+    DELETE по uri ярлыка удалил бы целевой объект), а показывает в отчёте (kept_members) с причиной."""
+    fake = fake_env()
+    run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=JOBS)
+    fake.add_folder("other", "Other", "env")                                   # вне root_folder_path
+    fake.add_def("jd-out", {"name": "outside_job", "type": "Compute", "code": "x"}, "other")
+    reports = folder_id(fake, "Reports")
+    fake.references.append({"folder": reports, "name": "Other link", "contentType": "folder",
+                            "uri": "/folders/folders/other"})
+    fake.references.append({"folder": reports, "name": "outside_job", "contentType": "jobDefinition",
+                            "uri": "/jobDefinitions/definitions/jd-out"})
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=JOBS,
+                 allow_delete=True)
+    assert report.summary["failed"] == 0, report.to_dict()
+    assert [m for m in mutations(requests_mock) if m[0] == "DELETE"] == []
+    assert "other" in fake.folders and "jd-out" in fake.defs
+    data = report.to_dict()
+    assert data["unexpected_members"] == {}
+    kept = {m["name"]: m for m in data["kept_members"]["Reports"]}
+    assert set(kept) == {"Other link", "outside_job"}
+    assert all("ярлык" in m["reason"] for m in kept.values())
+    assert kept["Other link"]["uri"] == "/folders/folders/other"
+    assert "Other link" in report.to_text()
+
+
+NESTED_JOBS = JOBS + """\
+  - folder_name: Reports/Sub
+    jobs:
+      - name: j_sub
+        code: "%put sub;"
+"""
+
+
+def test_v3_nested_module_folder_is_not_unexpected_in_parent(requests_mock, tmp_path):
+    """Модули Reports и Reports/Sub: папка Sub в модуле Reports — из сборки (DeployModel.build_folders), не лишняя."""
+    fake = fake_env()
+    run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=NESTED_JOBS)
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, content={}, deploy=JOBS_JOBS_ONLY_DEPLOY, jobs=NESTED_JOBS,
+                 allow_delete=True)
+    assert report.summary["failed"] == 0, report.to_dict()
+    assert mutations(requests_mock) == []
+    assert report.to_dict()["unexpected_members"] == {}
+
+
+def test_v3_module_delete_error_is_failed_and_run_continues(requests_mock, tmp_path):
+    """Ошибка DELETE лишнего объекта модуля — в failed; остальные лишние удаляются, шаг content и анализ сирот
+    выполняются, отчёт пишется."""
+    fake = fake_env()
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]")
+    run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS)
+    reports = folder_id(fake, "Reports")
+    fake.add_def("jd-a", {"name": "a_foreign", "type": "Compute", "code": "x"}, reports)
+    fake.add_def("jd-b", {"name": "b_foreign", "type": "Compute", "code": "x"}, reports)
+    fake.deny_delete["/jobDefinitions/definitions/jd-a"] = 403
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS, allow_delete=True)
+    assert report.summary["failed"] == 1, report.to_dict()
+    assert "jd-a" in fake.defs and "jd-b" not in fake.defs
+    data = report.to_dict()
+    (err,) = data["member_errors"]
+    assert err["folder_name"] == "Reports" and err["name"] == "a_foreign" and "403" in err["error"]
+    assert [d["name"] for d in data["deleted"] if d["kind"] == "member"] == ["b_foreign"]
+    assert content_actions(report)[("report", "Reports", "Sales")] == "skipped"     # шаг content выполнен
+    assert data["orphans"] is not None                                               # анализ сирот выполнен
+    assert "a_foreign" in report.to_text()
+    saved = json.loads((tmp_path / "rep.json").read_text(encoding="utf-8"))
+    assert saved["summary"]["failed"] == 1
+
+
+def test_v6_unexpected_line_without_allow_delete_hint_when_cleanup_skipped():
+    from amldeploy.viya.reporting import Report
+    report = Report()
+    report.set_content_unexpected("Reports", [{"kind": "report", "name": "Old", "uri": "/reports/reports/x"}])
+    assert "удаляются только с --allow-delete" in report.to_text()
+    report.set_content_cleanup_skipped("уборка пропущена")
+    text = report.to_text()
+    assert "удаляются только с --allow-delete" not in text and "Old" in text
+
+
+def test_v7_member_without_uri_is_skipped_with_warning(requests_mock, tmp_path):
+    """Член папки без uri не обрывает прогон: уборка (шаг content и модули) его пропускает и показывает в отчёте."""
+    fake = fake_env()
+    deploy = DEPLOY.replace("content_dirs: [content]", "content_dirs: [content, jobs]")
+    run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS)
+    reports = folder_id(fake, "Reports")
+    original = fake._members
+
+    def members(fid):
+        out = original(fid)
+        if fid == reports:
+            out += [{"id": "m-x", "name": "No uri report", "contentType": "report", "type": "child"},
+                    {"id": "m-y", "name": "No uri plan", "contentType": "dataPlan", "type": "child"},
+                    {"id": "m-z", "name": "No uri folder", "contentType": "folder", "type": "child"}]
+        return out
+
+    fake._members = members
+    logs = []
+    requests_mock.reset_mock()
+    report = run(requests_mock, tmp_path, fake, deploy=deploy, jobs=JOBS, allow_delete=True,
+                 log=lambda *a, **_k: logs.append(" ".join(str(x) for x in a)))
+    assert report.summary["failed"] == 0, report.to_dict()
+    assert mutations(requests_mock) == []
+    data = report.to_dict()
+    assert data["unexpected_members"] == {} and data["content_unexpected"] == {}
+    kept = _kept(report, "Reports")
+    assert "uri" in kept[("report", "No uri report")]["reason"]
+    module_kept = {m["name"]: m for m in data["kept_members"]["Reports"]}
+    assert set(module_kept) == {"No uri plan", "No uri folder"}
+    assert all("uri" in m["reason"] for m in module_kept.values())
+    assert any("No uri folder" in line for line in logs)
+
+
+def test_v7_member_uri_error_is_runtime_error():
+    from amldeploy.viya import folders
+    with pytest.raises(RuntimeError, match="uri"):
+        folders.member_uri({"name": "x", "contentType": "report"})

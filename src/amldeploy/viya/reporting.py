@@ -24,6 +24,11 @@ class Report:
         self.folders = {}              # folder_name -> {path, action: exists|created|would_create}
         self.unexpected_members = {}   # folder_name -> [member summary]
         self.empty_folders = {}        # folder_name -> [member summary]
+        # члены папок модулей, которые cleanup модулей не трогает никогда (ярлыки, нет uri): folder_name ->
+        # [member summary + kind, reason]
+        self.kept_members = {}
+        # ошибки удаления лишних объектов папок модулей: [{folder_name, name, uri, error, ...}]
+        self.member_errors = []
         self.orphans = None            # dict из orphans.analyze()
         # срок хранения у наших сирот, которые в этом прогоне не удаляются: [{id, name, action[, error]}]
         self.orphan_requests_expires = []
@@ -78,6 +83,14 @@ class Report:
     def set_unexpected_members(self, folder_name, members):
         if members:
             self.unexpected_members[folder_name] = members
+
+    def set_kept_members(self, folder_name, members):
+        if members:
+            self.kept_members[folder_name] = members
+
+    def add_member_error(self, folder_name, member, error):
+        self.member_errors.append(dict(member, folder_name=folder_name, error=error))
+        self.summary["failed"] += 1
 
     def set_empty_folders(self, folder_name, members):
         if members:
@@ -156,6 +169,8 @@ class Report:
             "modules": self.modules,
             "unexpected_members": self.unexpected_members,
             "empty_folders": self.empty_folders,
+            "kept_members": self.kept_members,
+            "member_errors": self.member_errors,
             "orphans": self.orphans,
             "orphan_requests_expires": self.orphan_requests_expires,
             "deleted": self.deleted,
@@ -194,6 +209,17 @@ class Report:
             lines.append("\n--- Лишние объекты в папках ---")
             for folder_name, members in self.unexpected_members.items():
                 lines.append(f"  {folder_name}: {[m['name'] for m in members]}")
+
+        if self.kept_members:
+            lines.append("\n--- Не удаляются в папках модулей ---")
+            for folder_name, members in self.kept_members.items():
+                for m in members:
+                    lines.append(f"  {folder_name}: {m['kind']} {m['name']} ({m['uri']}): {m['reason']}")
+
+        if self.member_errors:
+            lines.append("\n--- Ошибки удаления лишних объектов ---")
+            for m in self.member_errors:
+                lines.append(f"  {m['folder_name']}: {m['name']}: ОШИБКА: {m['error']}")
 
         if self.empty_folders:
             lines.append("\n--- Пустые папки ---")
@@ -251,7 +277,8 @@ class Report:
                 line += f" ({c['note']})"
             lines.append(line)
         for folder, members in self.content_unexpected.items():
-            lines.append(f"  лишние в папке {folder or '/'} (удаляются только с --allow-delete): "
+            hint = "уборка пропущена" if self.content_cleanup_skipped else "удаляются только с --allow-delete"
+            lines.append(f"  лишние в папке {folder or '/'} ({hint}): "
                          f"{[m['kind'] + ' ' + m['name'] for m in members]}")
         if self.content_folders_not_in_build:
             lines.append(f"  папки, которых нет в сборке (не удаляются): {self.content_folders_not_in_build}")

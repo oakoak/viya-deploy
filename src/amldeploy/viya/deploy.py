@@ -9,9 +9,13 @@
    deploy.yaml legacy.JOB_EXPIRES_AFTER. expires_after — ключ деплоя, в job definition не уходит;
    у джоба без расписания он игнорируется с предупреждением. Наши orphan jobRequest, которые не
    удаляются в этом прогоне (нет --allow-delete-orphans), получают срок job_expires_after проекта.
-3) лишние файлы/пустые папки в managed-папках — report-only, либо удаление под allow_delete.
+3) лишние объекты/пустые папки в папках модулей — report-only, либо удаление под allow_delete (ожидаемые имена —
+   джобы модуля, объекты content/ и подпапки сборки; ярлыки и члены без uri не удаляются никогда — kept_members;
+   ошибка DELETE объекта — в report.failed, прогон продолжается).
 3a) перехват --takeover-id (фаза 4); 3b) отчёты и файлы дерева content/ и уборка отчётов/файлов во всём дереве
-   под root_folder_path (viya/content.py, фаза 2; без дерева content/ — только анализ) — после перехватов; ошибки шага (объект, папка, шаг целиком) — в report.failed, отчёт пишется и при сбое.
+   под root_folder_path (viya/content.py, фаза 2; без отчётов и файлов content/ в сборке — уборка пропущена,
+   дерево не обходится) — после перехватов; ошибки шага (объект, папка, шаг целиком) — в report.failed, отчёт
+   пишется и при сбое.
 4) анализ jobRequest/scheduler по всему окружению: наши orphan, чужие на наших job'ах, битые ссылки.
    Без джобов в сборке срок хранения и удаление orphan не выполняются (даже с allow_delete_orphans) —
    защита от случайно пустой сборки; в отчёте — orphans_skipped с причиной.
@@ -281,11 +285,11 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     report.add_job_result(folder_name, name, None, None, error=message)
                     job_errors.add(job_key)
 
-            content_names = model.content_names_in(folder_name)
-            expected_names = [job["name"] for job in jobs] + sorted(content_names)
+            expected_names = [job["name"] for job in jobs] + sorted(model.expected_names_in(folder_name))
             members = folders.get_folder_members(client, folder_uri)
             unexpected = cleanup.find_unexpected_members(client, folder_uri, expected_names, log=log, members=members)
             report.set_unexpected_members(folder_name, [cleanup.summarize_member(m) for m in unexpected])
+            report.set_kept_members(folder_name, cleanup.find_kept_members(members, log=log))
             # отчёты и файлы папки модуля — дело шага content (уборка всего дерева под root_folder_path)
 
             empty_folders = cleanup.find_empty_subfolders(client, unexpected) if unexpected else []
@@ -296,10 +300,18 @@ def run(settings, dry_run=False, allow_delete=False, allow_delete_orphans=False,
                     if dry_run:
                         log(f"[dry-run] будет удалён лишний объект '{member['name']}'")
                         report.add_would_delete("member", member)
-                    else:
+                        continue
+                    try:
                         cleanup.delete_member(client, member)
-                        report.add_deleted("member", member)
-                        log(f"[cleanup] удалён лишний объект '{member['name']}'")
+                    except content.ERRORS as e:
+                        # ошибка одного объекта не обрывает прогон: takeovers, шаг content и сироты — дальше
+                        message = content.error_text(e)
+                        log(f"[cleanup] лишний объект '{member['name']}': ОШИБКА удаления — {message}")
+                        report.add_member_error(folder_name, cleanup.summarize_member(member),
+                                                f"удаление {member.get('uri')}: {message[:300]}")
+                        continue
+                    report.add_deleted("member", member)
+                    log(f"[cleanup] удалён лишний объект '{member['name']}'")
 
         if pre.takeovers:
             log("\n--- Перевод под управление (--takeover-id) ---")

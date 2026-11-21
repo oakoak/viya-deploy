@@ -16,8 +16,21 @@ def get_folder_by_path(client, path):
 
 
 def member_uri(member):
-    """uri объекта из ответа members — именно uri, а не id (id в листинге не всегда равен id самого объекта)."""
-    return member["uri"]
+    """uri объекта из ответа members — именно uri, а не id (id в листинге не всегда равен id самого объекта).
+    Нет uri — RuntimeError (ошибка объекта в отчёте, а не KeyError, обрывающий прогон); уборка такие члены
+    пропускает заранее (has_uri)."""
+    uri = member.get("uri")
+    if not uri:
+        raise RuntimeError(f"член папки '{member.get('name')}' (contentType={member.get('contentType')}) пришёл в "
+                           f"листинге без uri — адресовать его нельзя")
+    return uri
+
+
+def has_uri(member):
+    return bool(member.get("uri"))
+
+
+REASON_NO_URI = "в листинге папки нет uri — пропущен (адресовать объект нельзя)"
 
 
 # typeDefName обычного файла: Files API сам ставит "file" файлу, созданному POST /files/files без typeDefName

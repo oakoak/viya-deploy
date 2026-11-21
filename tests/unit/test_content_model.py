@@ -337,3 +337,30 @@ def test_12_cleanup_history_without_jobs_config_is_silent(tmp_path):
     history._warn_longer_retention(project, b, "P1D", lines.append)
     assert not any("не прочитан" in line for line in lines), lines
     assert any("ETL/b (P30D)" in line for line in lines), lines
+
+
+@pytest.mark.parametrize("folder_name, content", [
+    ("ETL", {"ETL/a": b"x"}),                                                  # файл с именем джоба
+    ("ETL/", {"ETL/a.report/content.json": '{"@element": "SASReport"}'}),       # отчёт; 'ETL/' == 'ETL'
+])
+def test_v5_job_name_equal_to_report_or_file_in_folder_is_error(tmp_path, folder_name, content):
+    """Валидация фазы 2, №5: имя джоба (jobs-конфиг или content/) и отчёта/файла content/ в одной папке совпадают —
+    ошибка при сборке (до упаковки) и на сервере (до запросов в Viya)."""
+    jobs = JOBS_V3.replace("folder_name: ETL", f"folder_name: {folder_name}")
+    b = _build(tmp_path, jobs=jobs, content=content)
+    with pytest.raises(RuntimeError, match=r"ETL.*'a'.*уникальны"):
+        _load(b)
+
+
+def test_v5_same_name_in_other_folder_is_ok(tmp_path):
+    b = _build(tmp_path, content={"Other/a": b"x"})
+    assert _load(b).content is not None
+
+
+def test_v3_expected_names_in_module_folder_include_nested_build_folders(tmp_path):
+    jobs = JOBS_V3 + "  - folder_name: ETL/Sub/Deep\n    jobs:\n      - name: d\n        code: x\n"
+    m = _load(_build(tmp_path, jobs=jobs, content={"ETL/r.report/content.json": '{"@element": "SASReport"}',
+                                                   "ETL/Files/x.csv": b"1"}))
+    assert m.expected_names_in("ETL/") == {"r", "Sub", "Files"}            # джобы модуля добавляет deploy.py
+    assert m.expected_names_in("ETL/Sub") == {"Deep"}
+    assert m.has_content_objects

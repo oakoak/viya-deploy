@@ -41,7 +41,7 @@ def test_folder_and_job_lookups_escape(requests_mock):
     folders.get_subfolder(client, "/folders/folders/f1", "O'Brien")
     assert _filter_of(requests_mock.last_request) == "and(eq(name,'O''Brien'),eq(contentType,'folder'))"
     job_definitions.find_job_in_folder(client, "/folders/folders/f1", "it's a job")
-    assert _filter_of(requests_mock.last_request) == "eq(name,'it''s a job')"
+    assert _filter_of(requests_mock.last_request) == "and(eq(name,'it''s a job'),eq(contentType,'jobDefinition'))"
 
 
 def test_get_subfolder_takes_only_child_folder_with_exact_name(requests_mock):

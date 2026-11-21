@@ -9,7 +9,10 @@
   folder_name jobs-конфига сравнивается без '/' по краям ('ETL/' и content/ETL/ — одна папка).
 - content_dir задан в deploy.yaml явно, а дерева content/ нет (не закоммичено, только .gitkeep) — ошибка
   конфигурации: явный content_dir означает «у проекта есть дерево». Без явного content_dir дерево необязательно,
-  а без дерева шаг content не удаляет отчёты и файлы (защита от пустой сборки, viya/content.py).
+  а без отчётов и файлов в дереве (нет дерева или только *.job/) шаг content не обходит дерево под корнем и не
+  удаляет отчёты и файлы (защита от пустой сборки, DeployModel.has_content_objects, viya/content.py).
+- Имя джоба (из любого источника) совпадает с именем отчёта или файла content/ в той же папке — ошибка: имена
+  в папке SAS Content должны быть уникальны (поиск по имени, cleanup модулей).
 - Бизнес-правила (уникальность приёмника load-джобов и т.п.) проверяются ещё раз на сведённой модели.
 - root_folder_path: из deploy.yaml и/или jobs-конфига; если заданы оба — должны совпадать. Для content/ он
   обязателен.
@@ -38,9 +41,23 @@ class DeployModel:
     def root_folder_path(self):
         return self.config.get("root_folder_path")
 
+    @property
+    def has_content_objects(self):
+        """В дереве content/ есть хотя бы один отчёт или файл. Только при этом шаг content убирает лишние отчёты и
+        файлы под root_folder_path (дерево только из *.job/ или без дерева — защита от пустой сборки)."""
+        return self.content is not None and bool(self.content.reports or self.content.files)
+
     def content_names_in(self, folder):
         """Имена наших объектов из content/ в папке folder (от root_folder_path) — для cleanup джобов."""
         return self.content.names_in(folder.strip("/")) if self.content is not None else set()
+
+    def expected_names_in(self, folder):
+        """Имена, которые cleanup модулей считает нашими в папке folder: объекты content/ в ней и её подпапки из
+        сборки (build_folders) — вложенный модуль 'A/B' не лишний в 'A'."""
+        folder = folder.strip("/")
+        subfolders = {rel.rsplit("/", 1)[-1] for rel in self.build_folders()
+                      if rel and (rel.rsplit("/", 1)[0] if "/" in rel else "") == folder}
+        return self.content_names_in(folder) | subfolders
 
     def build_folders(self):
         """Папки сборки (пути от root_folder_path, '' — корень): папки отчётов, файлов и джобов дерева content/,
@@ -122,10 +139,27 @@ def combine(project, jobs, tree, missing_jobs=None):
                                        f"{source} — оставьте один источник")
                 module["jobs"].append(checked["modules"][0]["jobs"][0])
 
+    if tree is not None:
+        _check_names_unique(project, tree, modules)
     config = {"version": jobs["version"] if jobs else CONTENT_JOBS_VERSION, "root_folder_path": root,
               "modules": modules}
     loader.validate_business_rules(config)
     return DeployModel(config, tree)
+
+
+def _check_names_unique(project, tree, modules):
+    """Имя джоба не должно совпадать с именем отчёта или файла content/ в той же папке."""
+    content_names = {}
+    for kind, items in (("отчёт", tree.reports), ("файл", tree.files)):
+        for item in items:
+            content_names.setdefault((item.folder, item.name), kind)
+    for module in modules:
+        folder = module["folder_name"].strip("/")
+        for job in module.get("jobs") or []:
+            kind = content_names.get((folder, job.get("name")))
+            if kind:
+                raise RuntimeError(f"в папке '{folder}' имя '{job['name']}' занято и джобом, и {kind}ом "
+                                   f"{project.content_dir}/ — имена в одной папке должны быть уникальны")
 
 
 def load_from_build(project, build_dir, config_path=None, schema_path=None):
