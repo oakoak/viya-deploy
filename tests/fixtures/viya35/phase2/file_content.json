@@ -1,0 +1,31 @@
+{
+  "body": {
+    "text_utf8": "options mprint mlogic symbolgen;\nOPTIONS APPEND=(sasautos=\"/opt/sas/spre/home/SASFoundation/ucmacros/amlcoresrv\");\n\n/* %fcf_autoexec; */\n   %let trans_rc=0;\n%let job_rc=0;\n %fcf_execute_scenario_flow(flow_name=test);\n"
+  },
+  "body_bytes": 217,
+  "body_sha256": "f333f4cef42b3f8e161f79f3242141c50e20341c48909a5cd22f9f310f43ce82",
+  "headers": {
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Length": "217",
+    "Content-Range": "bytes 0-216/217",
+    "Content-Type": "application/octet-stream",
+    "Date": "Sat, 21 Nov 2026 11:17:22 GMT",
+    "ETag": "\"m9manwmz\"",
+    "Keep-Alive": "timeout=5, max=80",
+    "Last-Modified": "Fri, 18 Apr 2025 04:33:38 GMT",
+    "Location": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "*/*",
+    "method": "GET",
+    "url": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/content"
+  },
+  "status": 200
+}

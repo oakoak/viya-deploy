@@ -1,0 +1,447 @@
+{
+  "body": {
+    "@element": "SASReport",
+    "createdApplicationName": "SAS Visual Analytics 8.5.2",
+    "createdLocale": "ru",
+    "createdVersion": "4.2.4",
+    "dataDefinitions": [
+      {
+        "@element": "ParentDataDefinition",
+        "businessItems": [
+          {
+            "@element": "RelationalDataItem",
+            "base": "bi14",
+            "name": "bi24"
+          },
+          {
+            "@element": "RelationalDataItem",
+            "base": "bi8",
+            "name": "bi25"
+          },
+          {
+            "@element": "RelationalDataItem",
+            "base": "bi16",
+            "name": "bi26"
+          },
+          {
+            "@element": "RelationalDataItem",
+            "base": "bi10",
+            "name": "bi27"
+          },
+          {
+            "@element": "RelationalDataItem",
+            "base": "bi9",
+            "name": "bi28"
+          }
+        ],
+        "childQueryRelationshipType": "independent",
+        "dataDefinitionList": [
+          {
+            "@element": "DataDefinition",
+            "name": "dd22",
+            "relationalQueryList": [
+              {
+                "@element": "RelationalQuery",
+                "axes": [
+                  {
+                    "@element": "Query_Axis",
+                    "itemList": [
+                      "bi24",
+                      "bi25",
+                      "bi26",
+                      "bi27",
+                      "bi28"
+                    ],
+                    "type": "column"
+                  }
+                ],
+                "detail": false,
+                "sortItems": [
+                  {
+                    "@element": "SortItem",
+                    "reference": "bi24",
+                    "sortDirection": "ascending"
+                  }
+                ]
+              }
+            ],
+            "resultDefinitions": [
+              {
+                "@element": "ResultDefinition",
+                "maxRowsBehavior": "truncate",
+                "maxRowsLookup": "listTable",
+                "name": "dd23",
+                "purpose": "primary"
+              }
+            ],
+            "source": "ds7",
+            "type": "relational"
+          }
+        ],
+        "name": "dd21",
+        "source": "ds7",
+        "status": "executable"
+      }
+    ],
+    "dataSources": [
+      {
+        "@element": "DataSource",
+        "businessItemFolder": {
+          "@element": "BusinessItemFolder",
+          "items": [
+            {
+              "@element": "DataItem",
+              "name": "bi8",
+              "xref": "CREDIT_ACCOUNT_MASK"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi9",
+              "xref": "CURRENCY_CODE"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi10",
+              "xref": "DEBIT_ACCOUNT_MASK"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi11",
+              "xref": "LAST_UPDATED_DTTM"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi12",
+              "xref": "PROCESSED_DTTM"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi13",
+              "xref": "PROCESSED_ID"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi14",
+              "xref": "SUM_AMOUNT"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi15",
+              "xref": "TRANSACTION_COUNT"
+            },
+            {
+              "@element": "DataItem",
+              "name": "bi16",
+              "xref": "TRANSACTION_PERIOD"
+            },
+            {
+              "@element": "DataSource_PredefinedDataItem",
+              "calculation": "totalCount",
+              "format": "COMMA12.",
+              "label": "Частота",
+              "name": "bi17",
+              "usage": "quantitative"
+            },
+            {
+              "@element": "DataSource_PredefinedDataItem",
+              "calculation": "totalCountPercent",
+              "format": "PERCENT20.2",
+              "label": "Частота в процентах",
+              "name": "bi18",
+              "usage": "quantitative"
+            }
+          ]
+        },
+        "casResource": {
+          "@element": "CasResource",
+          "library": "ORA_SAS_AML",
+          "locale": "en_US",
+          "server": "cas-aml3-default",
+          "table": "IABS_AGG_TRANSACTIONS_STAGE"
+        },
+        "label": "IABS_AGG_TRANSACTIONS_STAGE",
+        "name": "ds7",
+        "type": "relational"
+      }
+    ],
+    "dateCreated": "2025-12-10T12:02:27Z",
+    "dateModified": "2025-12-10T12:02:51Z",
+    "exportProperties": [
+      {
+        "@element": "Export",
+        "destination": "pdf",
+        "exportPropertyList": [
+          {
+            "@element": "Export_Property",
+            "content": "",
+            "key": "showCoverPage",
+            "value": "true"
+          },
+          {
+            "@element": "Export_Property",
+            "content": "",
+            "key": "showPageNumbers",
+            "value": "true"
+          }
+        ]
+      }
+    ],
+    "history": {
+      "@element": "History",
+      "editors": [
+        {
+          "@element": "Editor",
+          "applicationName": "VA",
+          "revisions": [
+            {
+              "@element": "Revision",
+              "editorVersion": "8.5.2",
+              "lastDate": "2025-12-10T12:02:51.307Z"
+            }
+          ]
+        }
+      ],
+      "versions": [
+        {
+          "@element": "Version",
+          "lastDate": "2026-11-21T11:17:20Z",
+          "versionKey": "4.2.4"
+        }
+      ]
+    },
+    "label": "Отчет тест витрины",
+    "lastModifiedApplicationName": "SAS Visual Analytics 8.5.2",
+    "mediaSchemes": [
+      {
+        "@element": "MediaScheme",
+        "baseStylesheetResource": {
+          "@element": "BaseStylesheetResource",
+          "theme": "opal"
+        },
+        "name": "ms1",
+        "stylesheet": {
+          "@element": "Stylesheet"
+        }
+      }
+    ],
+    "mediaTargets": [
+      {
+        "@element": "MediaTarget",
+        "name": "mt2",
+        "scheme": "ms1",
+        "windowSize": "default"
+      },
+      {
+        "@element": "MediaTarget",
+        "name": "mt3",
+        "scheme": "ms1",
+        "windowSize": "small"
+      },
+      {
+        "@element": "MediaTarget",
+        "name": "mt4",
+        "scheme": "ms1",
+        "windowSize": "medium"
+      },
+      {
+        "@element": "MediaTarget",
+        "name": "mt5",
+        "scheme": "ms1",
+        "windowSize": "large"
+      }
+    ],
+    "nextUniqueNameIndex": 29,
+    "properties": [
+      {
+        "@element": "Property",
+        "key": "displayDataSource",
+        "value": "ds7"
+      }
+    ],
+    "sasReportState": {
+      "@element": "SASReportState",
+      "view": {
+        "@element": "View_State"
+      }
+    },
+    "view": {
+      "@element": "View",
+      "sections": [
+        {
+          "@element": "Section",
+          "body": {
+            "@element": "Body",
+            "mediaContainerList": [
+              {
+                "@element": "MediaContainer",
+                "containedElementList": [
+                  {
+                    "@element": "Visual",
+                    "name": "vi19",
+                    "ref": "ve20",
+                    "responsiveConstraint": {
+                      "@element": "ResponsiveConstraint",
+                      "heightConstraint": {
+                        "@element": "Responsive_HeightConstraint",
+                        "heights": [
+                          {
+                            "@element": "Height",
+                            "flexibility": "flexible",
+                            "mediaTarget": "mt3",
+                            "preferredSizeBehavior": "ignore"
+                          }
+                        ]
+                      },
+                      "widthConstraint": {
+                        "@element": "Responsive_WidthConstraint",
+                        "widths": [
+                          {
+                            "@element": "Width",
+                            "flexibility": "flexible",
+                            "mediaTarget": "mt3",
+                            "preferredSizeBehavior": "ignore"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "layout": {
+                  "@element": "ResponsiveLayout",
+                  "orientation": "vertical",
+                  "overflow": "fit",
+                  "weights": [
+                    {
+                      "@element": "Weights",
+                      "mediaTarget": "mt5",
+                      "unit": "percent",
+                      "values": [
+                        {
+                          "@element": "Weight",
+                          "value": "100%"
+                        }
+                      ]
+                    },
+                    {
+                      "@element": "Weights",
+                      "mediaTarget": "mt4",
+                      "unit": "percent",
+                      "values": [
+                        {
+                          "@element": "Weight",
+                          "value": "100%"
+                        }
+                      ]
+                    },
+                    {
+                      "@element": "Weights",
+                      "mediaTarget": "mt3",
+                      "unit": "percent",
+                      "values": [
+                        {
+                          "@element": "Weight",
+                          "value": "100%"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "target": "mt2"
+              }
+            ]
+          },
+          "label": "Страница 1",
+          "name": "vi6"
+        }
+      ]
+    },
+    "visualElements": [
+      {
+        "@element": "Table",
+        "applyDynamicBrushes": "yes",
+        "columnSizing": "autoFill",
+        "columns": {
+          "@element": "Table_Columns",
+          "columns": [
+            {
+              "@element": "Table_Column",
+              "compactFormat": false,
+              "variable": "bi24",
+              "visible": true
+            },
+            {
+              "@element": "Table_Column",
+              "variable": "bi25",
+              "visible": true
+            },
+            {
+              "@element": "Table_Column",
+              "variable": "bi26",
+              "visible": true
+            },
+            {
+              "@element": "Table_Column",
+              "variable": "bi27",
+              "visible": true
+            },
+            {
+              "@element": "Table_Column",
+              "variable": "bi28",
+              "visible": true
+            }
+          ]
+        },
+        "dataList": [
+          "dd21"
+        ],
+        "editorProperties": [
+          {
+            "@element": "Editor_Property",
+            "key": "isAutoLabel",
+            "value": "true"
+          }
+        ],
+        "labelAttribute": "Таблица списка — SUM_AMOUNT 1",
+        "name": "ve20",
+        "resultDefinitionList": [
+          "dd23"
+        ],
+        "sourceInteractionVariableList": [
+          "bi25",
+          "bi26",
+          "bi27",
+          "bi28"
+        ]
+      }
+    ],
+    "xmlns": "http://www.sas.com/sasreportmodel/bird-4.2.4"
+  },
+  "body_bytes": 5629,
+  "body_sha256": "0db6b9a62aa0d74b5fb6d4f798f0940667c2d5d7bbf86bcfd3da472c02cc1258",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/vnd.sas.report.content+json;version=5",
+    "Date": "Sat, 21 Nov 2026 11:17:19 GMT",
+    "ETag": "\"mizym4lu\"",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=90",
+    "Last-Modified": "Wed, 10 Dec 2025 12:02:27 GMT",
+    "Location": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/vnd.sas.report.content+json",
+    "method": "GET",
+    "url": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c/content"
+  },
+  "status": 200
+}

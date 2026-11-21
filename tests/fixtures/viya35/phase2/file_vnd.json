@@ -1,0 +1,119 @@
+{
+  "body": {
+    "contentType": "application/octet-stream",
+    "createdBy": "admin_aml3",
+    "creationTimeStamp": "2025-04-18T04:33:38.481Z",
+    "description": "",
+    "encoding": "UTF-8",
+    "fileStatus": "unlocked",
+    "fileVersion": 0,
+    "id": "b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+    "links": [
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.file",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+        "method": "GET",
+        "rel": "alternate",
+        "type": "application/vnd.sas.summary",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+        "method": "PATCH",
+        "rel": "patch",
+        "responseType": "application/vnd.sas.file",
+        "type": "application/vnd.sas.file",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+        "method": "PUT",
+        "rel": "update",
+        "responseType": "application/vnd.sas.file",
+        "type": "application/vnd.sas.file",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+        "method": "DELETE",
+        "rel": "delete",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/content",
+        "method": "GET",
+        "rel": "content",
+        "type": "application/octet-stream",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/content"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/content",
+        "method": "PUT",
+        "rel": "updateContent",
+        "responseType": "application/vnd.sas.file",
+        "type": "*/*",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/content"
+      },
+      {
+        "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/copy",
+        "method": "POST",
+        "rel": "copyFile",
+        "responseType": "application/vnd.sas.file",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c/copy"
+      },
+      {
+        "href": "/files/files",
+        "method": "POST",
+        "rel": "create",
+        "responseType": "application/vnd.sas.file",
+        "type": "*/*",
+        "uri": "/files/files"
+      }
+    ],
+    "modifiedBy": "admin_aml3",
+    "modifiedTimeStamp": "2025-04-18T04:33:38.555Z",
+    "name": "ttst.sas",
+    "parentUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+    "properties": {},
+    "quarantine": false,
+    "searchable": true,
+    "size": 217,
+    "urlDetected": false,
+    "version": 4,
+    "virusDetected": false
+  },
+  "body_bytes": 2256,
+  "body_sha256": "f6708b86a40b09d7ef931176040bf76784b11b75b5f38f42ea98f297de77e377",
+  "headers": {
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/vnd.sas.file+json;version=1",
+    "Date": "Sat, 21 Nov 2026 11:17:22 GMT",
+    "ETag": "\"m9manwmz\"",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=81",
+    "Last-Modified": "Fri, 18 Apr 2025 04:33:38 GMT",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/vnd.sas.file+json",
+    "method": "GET",
+    "url": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+  },
+  "status": 200
+}

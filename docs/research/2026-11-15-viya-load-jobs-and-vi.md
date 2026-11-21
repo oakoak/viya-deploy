@@ -195,6 +195,33 @@ cas _amld terminate;
   - Через ~1 мин после истечения и запуск, и лог отдают 404: удалены автоматически.
   - Запасной вариант тоже проверен: `PUT /files/files/{id}` (`application/vnd.sas.file+json`, ETag) с `expirationTimeStamp` проставляет срок файлу лога.
 
+### 10. Фикстуры фазы 2 (отчёты и файлы)
+
+Скрипт `tests/api/capture_fixtures.py` (только GET), ответы в `tests/fixtures/viya35/phase2/` — по файлу на запрос: статус, заголовки без Authorization/Set-Cookie, размер и sha256 сырого тела, тело. Объекты — отчёт VA и файлы в «My Folder» тестового пользователя. Всё **[стенд]**.
+
+**Медиатипы и заголовки**
+- Отчёт: `Content-Type: application/vnd.sas.report+json;version=1` при Accept `application/vnd.sas.report+json`, `application/json` и без Accept. Есть `ETag` и `Last-Modified`.
+- `GET /reports/reports/{id}/content`: только `Accept: application/vnd.sas.report.content+json` → `…;version=5`. С `application/json` и с чужим типом сервер отвечает **415** (не 406). Общий `_ACCEPT` клиента (`application/json, …`) для content не подходит: Accept нужно задавать на каждый запрос.
+- **ETag у content тот же, что у самого отчёта** (`"mizym4lu"` в обоих), `Last-Modified` тоже общий. Для `PUT content` с If-Match берём ETag из GET отчёта или из GET content — это одно значение.
+- Файл: метаданные `application/json; charset=utf-8` (или `application/vnd.sas.file+json;version=1` по запросу), `ETag` + `Last-Modified`. `/content` отдаёт тот же ETag; `Content-Type` содержимого = `contentType` файла. У загруженного через UI `.sas` это `application/octet-stream`: тип по расширению сервер не выводит.
+- Папка: `application/vnd.sas.content.folder+json`, ETag числовой (`"-1522699638"`). Листинги `members` и `/reports/reports?filter=` ETag не имеют. Коллекция отчётов — `application/vnd.sas.collection+json;version=2`, `members` — `application/json`.
+
+**Нестабильные поля content отчёта (для нормализации)**
+- Два GET content подряд различаются только `history.versions[].lastDate`: сервер ставит текущее время на каждый GET. Это поле выкидываем всегда.
+- По одному снимку, **[предп.]**: при сохранении меняются `dateCreated`, `dateModified`, `history.editors[].revisions[]` (`lastDate`, `editorVersion`), `createdApplicationName`, `lastModifiedApplicationName`, `createdVersion`, `createdLocale`. Безопаснее выкидывать весь `history` и эти поля верхнего уровня. Проверить реальной парой PUT/GET на api-сценарии.
+- `@element`, `xmlns` и внутренние имена (`bi24`, `ds7`, `ve20`, `nextUniqueNameIndex`) — часть модели, их не трогаем. Внешних id в content нет.
+- Средозависимое — `dataSources[].casResource.server`/`library`/`table` (`cas-aml3-default`, `ORA_SAS_AML`). Это кандидаты в плейсхолдеры, а не в нормализацию.
+
+**Members папки**
+- Тип объекта — по `contentType` (`folder`, `file`, `report`, `jobDefinition`) и префиксу `uri` (`/folders/folders/`, `/files/files/`, `/reports/reports/`, `/jobDefinitions/definitions/`). `id` члена не равен id объекта (подтверждено).
+- У файлов форм и подсказок джобов есть `typeDefName`: `file_jobForm`, `file_jobPrompts`; у обычного файла этого поля нет. У членов-файлов нет `createdBy`/`modifiedBy`.
+- Фильтр `and(eq(name,'…'),eq(contentType,'report'))` по `members` работает. Апостроф, удвоенный в фильтре (`'Client''s …'`), даёт 200 с `count: 0`. `/reports/reports?filter=eq(name,'…')` ищет по всем папкам, поэтому reconcile ищет через `members` папки.
+
+**Расхождения с планом фазы 2**
+- Путь вида `/My Folder/...` в `/folders/folders/@item?path=` не резолвится: 404, errorCode 11512. Настоящий путь — `/Users/<user>/My Folder`, через `@item` он находится (200); короткий доступ — `/folders/folders/@myFolder`. Существующий `folders.get_folder_by_path` работает, если в `root_folder_path` указан полный путь. Ярлык `/My Folder` нужно либо запретить, либо разворачивать через `@myFolder`. Для `/Environment/...` план не меняется.
+- Удаление «файлов, которых нет в сборке» должно пропускать члены с `typeDefName` `file_jobForm`/`file_jobPrompts`: это части чужих джобов, а не самостоятельные файлы.
+- Остальное плану не противоречит: ETag/If-Match есть на отчёте, content и файле, 412/428 по-прежнему проверяем на api-сценарии.
+
 ---
 
 ## B. Импорт и экспорт конфигурации SAS Visual Investigator (кратко)
