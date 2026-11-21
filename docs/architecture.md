@@ -1,7 +1,7 @@
 # Архитектура viya-deploy
 
 Это основной документ архитектуры проекта. Планы (`plans/`) и README ссылаются сюда и не повторяют его содержание.
-Источник истины — код в `src/amldeploy` и `bin/`. Документ описывает состояние после фаз 0–1 плана [plans/2026-11-15-universalnyj-deploj-viya.md](../plans/2026-11-15-universalnyj-deploj-viya.md): `FORMAT_VERSION = 3`, поддерживаются форматы 2 и 3.
+Источник истины — код в `src/amldeploy` и `bin/`. Документ описывает состояние после фаз 0–1, 1.5, 4 и 2 (отчёты и файлы, проверено offline) плана [plans/2026-11-15-universalnyj-deploj-viya.md](../plans/2026-11-15-universalnyj-deploj-viya.md): `FORMAT_VERSION = 3`, поддерживаются форматы 2 и 3.
 Где прежний README расходился с кодом, это отмечено в разделе [Расхождения код/документация](#расхождения-коддокументация).
 
 ## 1. Назначение и границы
@@ -10,7 +10,7 @@
 
 1. **собирает** архив `build-<name>.tar.gz` из каталогов репозитория контента, перечисленных в `deploy.yaml` (на машине разработчика или в CI);
 2. **разворачивает** архив на сервере: распаковывает в `custom_config/build/<name>/` и атомарно переключает симлинк `custom_config/current`;
-3. **деплоит** job definitions, jobRequest'ы и расписания в SAS Viya через REST API по jobs-конфигу активной сборки.
+3. **деплоит** в SAS Viya через REST API job definitions, jobRequest'ы и расписания (jobs-конфиг и каталоги `*.job/` дерева `content/`), отчёты VA и файлы SAS Content (дерево `content/`, раздел [7a](#7a-дерево-content-фаза-2)) активной сборки.
 
 Цель — SAS Viya 3.5; клиент работает с произвольным base URL, поэтому Viya 4 добавляется без переделки.
 
@@ -20,7 +20,7 @@
 - контракт формата архива и jobs-конфига (`FORMAT_VERSION`), проектный конфиг `deploy.yaml`.
 
 Не входит в систему:
-- содержимое репозитория контента (SAS-код, jobs-конфиг) — инструмент его только упаковывает и читает. Пример проекта — [examples/aml/](../examples/aml/);
+- содержимое репозитория контента (SAS-код, jobs-конфиг, дерево `content/`) — инструмент его только упаковывает и читает. Примеры проектов — [examples/aml/](../examples/aml/), [examples/content/](../examples/content/);
 - перенос архива на сервер (выполняется вручную: scp/rsync);
 - SAS-рантайм и его конфигурация: инструмент их не читает и не меняет;
 - импорт DDL/DML/WebDAV и сборка custom VI (см. [Известные ограничения](#известные-ограничения)).
@@ -38,25 +38,29 @@
 | `project_config.py` | Чтение и проверка `deploy.yaml` (из git-ref при build, из каталога сборки на сервере); дефолты из `legacy.py`; путь к jobs-конфигу и выбор схемы. |
 | `settings.py` | Пути от корня `custom_config`, переменные окружения не используются: env-файл, `build/`, `current`, `logs/`, audit-лог, префикс отчёта. Расположение jobs-конфига задаёт `deploy.yaml` сборки, а не settings. |
 | `names.py` | Валидация имени сборки (`^[A-Za-z0-9][A-Za-z0-9._-]*$`) и проверка, что путь сборки внутри `build/` (A1). |
-| `build.py` | Подкоманда `build`: имя сборки, коммит, дата; проверка `content_dirs` и jobs-конфига из git-ref; упаковка; audit-лог. |
+| `build.py` | Подкоманда `build`: имя сборки, коммит, дата; проверка `content_dirs`, jobs-конфига и дерева `content/` (сведение в модель) из git-ref; упаковка; audit-лог. |
+| `content_tree.py` | Разбор дерева `content/` (фаза 2): `*.job/`, `*.report/`, файлы и `*.meta.yaml`, Content-Type по расширению; из каталога сборки (`scan_dir`) и из git-ref (`scan_git`). |
 | `archive.py` | Формат архива: упаковка (`git archive` → tar.gz + `BUILD_INFO` + `deploy.yaml`), чтение `BUILD_INFO` строго из `<top>/BUILD_INFO`, проверка `FORMAT_VERSION`, безопасная распаковка (A2). Упаковка и распаковка нарочно в одном модуле. |
 | `release.py` | Файловая часть на сервере: `deploy_archive`, `dry_run_archive`, `switch_to_build`, `list_builds`, `chmod +x` для `*.sh`, маркер `build/.current`. |
 | `env_file.py` | Разбор env-файла (`KEY=VALUE`), `viya_connection`: ключи `VIYA_*`, приём legacy `AML_DEPLOY_VIYA_*` с предупреждением, TLS, таймаут. |
 | `audit_log.py` | Журнал действий только на дозапись, формат `TIMESTAMP \| ACTION \| STATUS \| DETAILS`. |
 | `schemas/config.schema.yaml` | JSON Schema jobs-конфига (package data). |
-| `viya/client.py` | `ViyaClient`: OAuth password grant, одна `requests.Session` с проверкой TLS, таймаутами и повторами GET; пагинация по `links.next`. Создаётся лениво, только когда команда идёт в Viya. |
-| `viya/config/loader.py` | Загрузка jobs-конфига, JSON Schema, `version ∈ SUPPORTED_FORMAT_VERSIONS`, бизнес-правила (уникальные имена, timezone), дефолты (`type=Compute`, `description=""`, `parameters=[]`, `parameters[].version=1`). |
+| `viya/client.py` | `ViyaClient`: OAuth password grant, одна `requests.Session` с проверкой TLS, таймаутами и повторами GET; пагинация по `links.next`; `send` — сырые байты и свои `Accept`/`Content-Type` на каждый запрос, `check` — 412 → `PreconditionFailed`, 428 → `PreconditionRequired`. Создаётся лениво, только когда команда идёт в Viya. |
+| `viya/config/loader.py` | Загрузка jobs-конфига, JSON Schema, `version ∈ SUPPORTED_FORMAT_VERSIONS`, бизнес-правила (уникальные имена, timezone, запрет `/My Folder`), дефолты (`type=Compute`, `description=""`, `parameters=[]`, `parameters[].version=1`); `validate_dict` — тот же путь для джобов из `content/`. |
+| `viya/config/model.py` | Одна модель деплоя: jobs-конфиг + дерево `content/` (`DeployModel`: сведённые модули джобов, отчёты и файлы, `root_folder_path`, `managed_folders`). Используется в `deploy.run`, `preflight_build`, `release --dry-run` и `build`. |
 | `viya/deploy.py` | Оркестратор деплоя в Viya (раздел 8); `preflight_build` — preflight load-джобов сборки до переключения `current`. |
 | `viya/preflight.py` | Preflight load-джобов (только GET, до первого изменяющего запроса): `serverId`, caslib, определение без метки / `--adopt`, чужие загрузчики той же таблицы / `--takeover-id`, предупреждение о нашем jobRequest-сироте на той же таблице; удаление перехваченных после деплоя (`execute_takeovers`). |
 | `viya/load_jobs.py` | Генерация casl-определения load-джоба (`render_definition`), метка и сравнение; формат — [load-jobs.md](load-jobs.md). |
-| `viya/folders.py` | Папки SAS Content: поиск и создание пути (в dry-run не создаются). |
+| `viya/folders.py` | Папки SAS Content: поиск и создание пути (в dry-run не создаются), `find_folder_uri` без создания; тип члена папки (`member_kind`: `contentType`, иначе префикс uri), служебные файлы джобов (`is_job_service_file`: `typeDefName`). |
+| `viya/filters.py` | B5: значения фильтров Viya в апострофах, апостроф удваивается (`eq`, `and_`). |
+| `viya/content.py` | Reconcile отчётов VA и файлов SAS Content дерева `content/`, уборка `managed_folders` (раздел [8](#8-деплой-в-sas-viya-viyadeployrun), шаг 2b). |
 | `viya/job_definitions.py` | Создание, обновление и пропуск job definition по `name, description, type, code, parameters`. |
 | `viya/job_requests.py` | jobRequest'ы с метками `managedBy=<managed_by>` и `jobKey=<folder>/<job>`; срок хранения запусков `expiresAfter` (создание и PUT на месте). |
 | `viya/scheduler.py` | Расписания `minutely`, `hourly`, `daily`; сравнение без учёта `startDate`. |
-| `viya/cleanup.py` | Лишние объекты и пустые папки в управляемых папках. |
+| `viya/cleanup.py` | Лишние объекты и пустые папки в папках модулей джобов; отчёты, файлы и служебные файлы джобов (`typeDefName`) сюда не попадают (ими владеет `viya/content.py`). |
 | `viya/history.py` | Подкоманда `cleanup-history`: удаление старых завершённых запусков (`/jobExecution/jobs`) наших джобов вместе с логами, пачками; см. [раздел 8a](#8a-очистка-истории-запусков-viyahistoryrun). |
 | `viya/orphans.py` | Анализ окружения: наши осиротевшие jobRequest'ы, чужие jobRequest'ы на наших определениях, битые ссылки. |
-| `viya/reporting.py` | Отчёт: консоль и `logs/deploy_report.{json,txt}` (`deploy_report.dry-run.*` для dry-run, `deploy_report.preflight.*` для preflight до переключения): разделы preflight (`serverId`, предупреждения, ошибки) и перехваченных объектов с резервной копией. |
+| `viya/reporting.py` | Отчёт: консоль и `logs/deploy_report.{json,txt}`; раздел отчётов и файлов (`content`, `content_unexpected`, счётчики `report_*`/`file_*`) (`deploy_report.dry-run.*` для dry-run, `deploy_report.preflight.*` для preflight до переключения): разделы preflight (`serverId`, предупреждения, ошибки) и перехваченных объектов с резервной копией. |
 | `bin/viya-deploy` | Bash-лаунчер: `TOOL_DIR` — по расположению лаунчера; корень `custom_config` — из `bin/viya-deploy.config`, иначе из legacy `bin/aml-deploy.config`; запуск `venv/bin/python` с `PYTHONPATH=src` и текущим каталогом, убранным из `sys.path`. |
 | `bin/aml-deploy` | Тонкая обёртка над `bin/viya-deploy` под прежним именем. |
 | `bin/bootstrap.sh` | Одноразовая установка: Python (сначала `python3.8`), venv в `<tool>/venv`, зависимости из `wheels/` (офлайн) или из PyPI, запись `bin/viya-deploy.config`. Старый `bin/aml-deploy.config` не трогает (нужен для отката). Аргумент `-` — dev-режим: конфиги удаляются. |
@@ -68,13 +72,14 @@
 - корень репозитория — ближайший вверх от текущего каталога каталог с `.git` (`cli._find_repo_root`). Инструмент не обязан лежать в этом репозитории: раскладка «монорепо с `deploy/`» больше не предполагается;
 - `deploy.yaml` читается из того же ref (`git show <ref>:deploy.yaml`). Если его нет — дефолты из `legacy.py`;
 - каждый каталог из `content_dirs` должен существовать в ref как каталог, иначе build останавливается с понятной ошибкой;
-- jobs-конфиг (`jobs_config`) и схема проверяются до упаковки; схема — `jobs_schema` из ref, иначе `jobs/config.schema.yaml` из ref (если он упаковывается), иначе схема из пакета;
+- jobs-конфиг (`jobs_config`) и схема проверяются до упаковки; дерево `content_dir` (если входит в `content_dirs`) разбирается из того же ref и сводится с jobs-конфигом (`viya/config/model.py`); jobs-конфига может не быть, если есть дерево; схема — `jobs_schema` из ref, иначе `jobs/config.schema.yaml` из ref (если он упаковывается), иначе схема из пакета;
 - архив по умолчанию пишется в `<repo>/<dist_dir>` (дефолт `dist`), флаг `-o` переопределяет.
 
 ```
 <repo контента>/   <- .git здесь
   deploy.yaml      <- необязателен, едет в сборку
   env/ jobs/ ...   <- content_dirs, едут в сборку
+  content/         <- дерево отчётов/файлов/джобов (если content входит в content_dirs)
   dist/            <- сюда build кладёт архивы
 ```
 
@@ -90,8 +95,11 @@
 | `managed_by` | `legacy.MANAGED_BY` | метка `properties.managedBy` у наших jobRequest |
 | `default_timezone` | нет | timezone расписаний без явного timezone |
 | `job_expires_after` | `P7D` (без файла — `legacy.JOB_EXPIRES_AFTER`) | срок хранения запусков: `expiresAfter` у наших jobRequest, ISO 8601 `PnDTnHnMnS` больше нуля; пустое/неверное значение — ошибка |
+| `root_folder_path` | нет | корень SAS Content проекта, абсолютный путь; нужен для `content/` и `managed_folders`; если задан и в jobs-конфиге — значения совпадают. `/My Folder/...` — ошибка |
+| `content_dir` | `content` | дерево `content/`; читается, только если его первый сегмент входит в `content_dirs` (явно заданный вне их — ошибка) |
+| `managed_folders` | `[]` | папки от `root_folder_path`, где `--allow-delete` удаляет наши отчёты и файлы, которых нет в сборке; `/My Folder/...` и абсолютные пути — ошибка |
 
-Неизвестные ключи — ошибка. Пути — только относительные, без `..`. На сервере `deploy.yaml` читается из каталога сборки: `current/` или, для `switch/release --dry-run`, из целевой/распакованной сборки.
+Неизвестные ключи — ошибка. Пути — только относительные, без `..` (кроме `root_folder_path`). Явно заданный `jobs_config` обязан лежать в `content_dirs`; дефолтный вне их означает проект без jobs-конфига. На сервере `deploy.yaml` читается из каталога сборки: `current/` или, для `switch/release --dry-run`, из целевой/распакованной сборки.
 
 ## 4. Формат архива и BUILD_INFO
 
@@ -100,7 +108,7 @@ build-<name>.tar.gz
   <name>/
     BUILD_INFO
     deploy.yaml        <- если есть в ref
-    <content_dirs>/... <- напр. env/, jobs/config.yaml
+    <content_dirs>/... <- напр. env/, jobs/config.yaml, content/
 ```
 
 `BUILD_INFO` — текст `KEY=VALUE`:
@@ -221,6 +229,19 @@ modules:                       # minItems: 1
 
 Формат секции `load:` и генерируемое casl-определение — [load-jobs.md](load-jobs.md).
 
+## 7a. Дерево content/ (фаза 2)
+
+Каталог `content_dir` сборки — зеркало SAS Content от `root_folder_path` (`content_tree.py`):
+
+| В дереве | В Viya |
+|---|---|
+| каталог | папка SAS Content |
+| `<имя>.job/job.yaml` + `code.sas` | джоб модуля `folder_name=<папка>` (вложенная папка допустима); ключи и схема — как у джоба jobs-конфига, `name` — из каталога; у `load:` нет `code.sas`; в корне `content/` нельзя |
+| `<имя>.report/content.json` [+ `report.yaml`: `name`] | отчёт VA; content заливается как есть (Q3) |
+| прочий файл [+ `<файл>.meta.yaml`: `content_type`] | файл Files service; `Content-Type` — из meta, иначе по расширению (`content_tree.CONTENT_TYPES`), иначе `application/octet-stream` |
+
+Имена в папке уникальны по всем типам; скрытые сегменты пути пропускаются. Сведение с jobs-конфигом (`viya/config/model.py`): каждый джоб из дерева проверяется схемой пакета как конфиг `version: 3` из одного модуля (те же дефолты; timezone — из джоба или `default_timezone`), затем добавляется в модуль; один джоб (папка + имя) в обоих источниках — ошибка; бизнес-правила (приёмники load-джобов) — ещё раз на сведённой модели. Проверка выполняется в `build` (из git-ref), `release --dry-run`, `preflight_build` и `deploy.run` до запросов в Viya.
+
 Сверх схемы проверяются версия, уникальность имён job'ов в модуле, имена caslib и таблиц load-джобов (повторно, `fullmatch` по `load_jobs.CAS_NAME_RE`: `pattern` схемы пропускает завершающий `\n`), уникальность таблицы-приёмника (`caslib.table` без учёта регистра) по всем модулям, `expires_after` (длительность больше нуля, `fullmatch`) и существование timezone. `expires_after` — ключ деплоя: в payload job definition он не попадает (`deploy._definition_payload`). Строгая проверка timezone — при наличии `zoneinfo` (Python 3.9+); на 3.8 без backports она пропускается.
 
 ## 8. Деплой в SAS Viya (`viya/deploy.run`)
@@ -239,6 +260,14 @@ modules:                       # minItems: 1
    - расписание приводится к конфигу (create/update/skip/remove);
    - срок хранения запусков: новый jobRequest создаётся с `expiresAfter`; у существующего с другим сроком — `PUT` с ETag на месте (`job_requests.ensure_expires`), без пересоздания jobRequest и без изменения расписания. Сравниваются длительности (`P7D` = `PT168H`). Если элемент списка jobRequest не содержит `expiresAfter`, читается полный объект (GET, допустим и в dry-run). Если jobRequest исчез между list и GET (404) или GET не вернул ETag — ошибка джоба в отчёте, PUT без `If-Match` не отправляется. Действие попадает в отчёт: `request_action` джоба `expires_updated` / `would_update_expires`, счётчики `request_*` в summary. `expires_after` у джоба без расписания игнорируется с предупреждением в логе;
    - лишние объекты и пустые подпапки в папке модуля попадают в отчёт; с `--allow-delete` удаляются.
+2b. **Отчёты и файлы** (`viya/content.py`), после джобов. Поведение Viya 3.5 — по фикстурам `tests/fixtures/viya35/phase2` (исследование, разд. 10).
+   - Папки дерева с отчётами и файлами — `resolve_folder_path` (в dry-run не создаются; объекты в отсутствующей папке — `created` без чтения).
+   - Поиск — только `members` папки: `and(eq(name,'…'),eq(contentType,'report'|'file'))` с экранированием (B5); глобальный `/reports/reports?filter=` не используется. Объект адресуется по `uri` члена (id члена ≠ id объекта).
+   - Отчёт: нет → `POST /reports/reports?parentFolderUri=…` `{name}` (`application/vnd.sas.report+json`), затем первый `PUT …/content` без `If-Match`; есть → `GET …/content` с `Accept: application/vnd.sas.report.content+json` (на `application/json` — 415), сравнение `normalize_report_content` (без `REPORT_VOLATILE_KEYS`), при отличии `PUT …/content` с тем же `Content-Type` и `If-Match` (ETag отчёта и content общий).
+   - Файл: нет → `POST /files/files?parentFolderUri=…`, тело — байты, `Content-Type` файла, имя в `Content-Disposition` (`filename=` и `filename*=UTF-8''…` для не-ASCII); есть → `GET …/content` (байты и ETag), сравнение sha256, при отличии `PUT …/content` с `If-Match`.
+   - Нет ETag → ошибка без PUT; 428 → ошибка; 412 → перечитать и сравнить: совпадает → `skipped`, отличается → один повтор (с пометкой в отчёте), второй 412 → ошибка.
+   - Уборка: в каждой папке `managed_folders` отчёты и файлы, которых нет в сборке, — в `content_unexpected`; с `--allow-delete` — `DELETE` объекта (`/reports/reports/{id}`, `/files/files/{id}`), в dry-run — `would_delete`. Члены-файлы с `typeDefName` не удаляются никогда; job definitions и папки шаг не трогает. Cleanup модулей джобов (шаг 2) отчёты, файлы и служебные файлы джобов не учитывает, а наши объекты дерева в папке модуля считает ожидаемыми.
+   - Ошибка одного объекта — строка с `error` и `failed` в отчёте, остальные обрабатываются.
 2a. Перехват (`--takeover-id`, `preflight.execute_takeovers`): только для джобов, чей деплой прошёл без ошибки. Свежий GET с ETag, сверка ETag и `modifiedTimeStamp` с preflight (изменён — ошибка, не удаляется) → резервная копия JSON jobRequest и всех его scheduler-джобов в отчёт (`takeovers[].backup.schedulerJobs`) и audit-лог (`takeover-backup`) → DELETE всех расписаний → DELETE jobRequest. Сбой (403 и т.п.) — `failed`, код 1. id, которого уже нет, — «уже выполнено» с предупреждением (удалён или опечатка). В dry-run — только `would_delete`.
 3. Анализ окружения: наши осиротевшие jobRequest'ы (`managedBy=<managed_by>`, но `jobKey` нет в конфиге), чужие jobRequest'ы на наших определениях, битые ссылки. С `--allow-delete-orphans` осиротевшие удаляются вместе с расписанием; без флага они получают срок хранения `job_expires_after` проекта тем же `ensure_expires` (в dry-run — только в отчёте, `orphan_requests_expires`; ошибка учитывается в `failed`).
 4. Отчёт в консоль и в `logs/deploy_report.{json,txt}`. Код возврата 1, если хотя бы один job завершился с ошибкой.
@@ -247,7 +276,7 @@ modules:                       # minItems: 1
 
 Свои объекты: jobRequest — свойства `managedBy=<managed_by>` и `jobKey=<folder_name>/<job_name>`; расписание — по ссылке `request.uri` на наш jobRequest (у scheduler properties не сохраняются). Без `deploy.yaml` метка — `legacy.MANAGED_BY`, поэтому объекты, созданные инструментом v2, остаются своими.
 
-Эндпоинты: `/SASLogon/oauth/token`, `/folders/folders`, `/jobDefinitions/definitions`, `/jobExecution/jobRequests`, `/scheduler/jobs`, `/casManagement/servers` (только GET, preflight load-джобов).
+Эндпоинты: `/SASLogon/oauth/token`, `/folders/folders`, `/jobDefinitions/definitions`, `/jobExecution/jobRequests`, `/scheduler/jobs`, `/casManagement/servers` (только GET, preflight load-джобов), `/reports/reports`, `/files/files` (фаза 2).
 
 Сеть и TLS (`viya/client.py`):
 - **TLS (A4).** Проверка включена по умолчанию, в том числе для legacy env-файлов. `VIYA_CA_BUNDLE` задаёт свой CA. Отключается только явно — `VIYA_VERIFY_TLS=false` или `--insecure` — с громким предупреждением. Глобального `urllib3.disable_warnings` нет: `InsecureRequestWarning` подавляется только внутри сессии, где проверка отключена явно. Ошибка SSL выводится с подсказкой про `VIYA_CA_BUNDLE`. `verify` берётся только из сессии: `REQUESTS_CA_BUNDLE`/`CURL_CA_BUNDLE` окружения его не перекрывают (иначе `VIYA_CA_BUNDLE` и `--insecure` молча игнорировались бы); прокси из окружения (`HTTPS_PROXY`, `NO_PROXY`) работают как обычно.
@@ -307,6 +336,11 @@ modules:                       # minItems: 1
 | Удаление в Viya только по явным флагам | Защита объектов, созданных вручную. |
 | Срок хранения запусков (`expiresAfter`) обязателен у всех наших jobRequest, дефолт `P7D`; меняется PUT на месте | Без срока запуски и логи копятся бесконечно (613 700 на aml3). Пересоздание jobRequest сломало бы ссылку расписания. |
 | `startDate` расписания не сравнивается | Иначе расписание пересоздавалось бы при каждом запуске. |
+| Дерево `content/` с типом по суффиксу; джобы из `*.job/` — через ту же модель, что jobs-конфиг | Репозиторий читается как SAS Content; один конвейер джобов (метки, `expiresAfter`, `load:`, preflight) без второй реализации. |
+| Отчёты и файлы удаляются только в явно перечисленных `managed_folders`; служебные файлы джобов — никогда | Корень и соседние папки часто общие с чужим контентом; формы и подсказки — части джобов, а не самостоятельные файлы. |
+| Content отчёта сравнивается без полей, которые Viya меняет сама (`REPORT_VOLATILE_KEYS`, одна константа) | Иначе каждый деплой обновлял бы отчёт; список уточняется api-сценарием. |
+| 412 → перечитать, сравнить, один повтор; второй 412 — ошибка | Не затирать чужую правку молча и не зацикливаться. |
+| Content-Type файлов по своей таблице расширений, а не `mimetypes` | `mimetypes` зависит от ОС (`/etc/mime.types`, реестр Windows), сборки на разных машинах давали бы разный результат. |
 | Ленивая инициализация клиента Viya | `build`, `list` не требуют реквизитов и сети. |
 | Audit-лог только на дозапись | Трассируемость действий на сервере. |
 
@@ -332,12 +366,13 @@ modules:                       # minItems: 1
 - автоматического переноса архива на сервер по сети — сейчас вручную, scp/rsync;
 - импорта DDL/DML/WebDAV в БД при изменениях;
 - сборки и деплоя custom VI (Angular);
-- деплоя отчётов VA и файлов SAS Content, экспорта со среды — фазы 2–3 плана.
+- экспорта со среды — фаза 3 плана;
+- переноса описания (`description`) отчётов и файлов, резервной копии перед `--allow-delete` (фаза 3b).
 
 Ограничения текущей реализации (подробности — в `REVIEW.md`):
 - релиз не транзакционен относительно Viya, нет команды `rollback`, нет блокировки, нет очистки старых сборок и временных `.incoming-*`/`.trash-*` после обрыва (B1, B2, B9);
 - активная сборка хранится в двух местах: в `build/.current` и в симлинке `current`;
-- экранирование значений в фильтрах Viya (B5), O(N²) запросов (B6), checksum архива (B8) — бэклог;
+- O(N²) запросов (B6; у отчётов и файлов — по одному листингу members на объект), checksum архива (B8) — бэклог. B5 (экранирование фильтров) закрыт в фазе 2;
 - срок хранения получают только запуски через наш jobRequest (джобы с расписанием); ручные запуски из SAS Studio / Environment Manager его не получают, накопленные до первого деплоя запуски срок не получают;
 - чужие Compute-джобы со своим SAS-кодом (PROC CASUTIL и т.п.), грузящие ту же таблицу, preflight load-джобов не распознаёт;
 - при пересоздании jobRequest из-за изменённого определения его расписание остаётся битым в Viya (бэклог фазы 0).

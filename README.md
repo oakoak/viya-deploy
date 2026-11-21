@@ -1,6 +1,6 @@
 # viya-deploy — сборка и деплой контента в SAS Viya
 
-`viya-deploy` — один Python-инструмент и для сборки, и для разворачивания. На машине разработчика или в CI он упаковывает закоммиченное содержимое репозитория контента (каталоги из `deploy.yaml`) в архив `build-<имя>.tar.gz`. На сервере он распаковывает архив в `<custom_config>/build/<имя>/`, атомарно переключает симлинк `<custom_config>/current` и деплоит job definitions и расписания в SAS Viya.
+`viya-deploy` — один Python-инструмент и для сборки, и для разворачивания. На машине разработчика или в CI он упаковывает закоммиченное содержимое репозитория контента (каталоги из `deploy.yaml`) в архив `build-<имя>.tar.gz`. На сервере он распаковывает архив в `<custom_config>/build/<имя>/`, атомарно переключает симлинк `<custom_config>/current` и деплоит в SAS Viya job definitions, расписания, отчёты VA и файлы SAS Content.
 
 Совместимость сборки и деплоя задаёт `FORMAT_VERSION` (сейчас 3, сборки и конфиги версии 2 тоже принимаются). Архитектура, раскладка на сервере и модель версий описаны в [docs/architecture.md](docs/architecture.md). Прежнее имя инструмента — `aml-deploy`. Оно продолжает работать, см. [Миграция с aml-deploy (v2)](#миграция-с-aml-deploy-v2).
 
@@ -56,12 +56,16 @@ dist_dir: dist                   # куда build кладёт архив, от�
 managed_by: fraud_deploy         # метка properties.managedBy у jobRequest этого проекта
 default_timezone: UTC            # timezone расписаний, у которых он не указан
 job_expires_after: P7D           # срок хранения запусков и их логов; по умолчанию P7D
+root_folder_path: /Projects/Fraud   # корень SAS Content проекта (нужен для content/; в jobs-конфиге — тот же)
+content_dir: content             # дерево content/ — читается, если лежит в одном из content_dirs
+managed_folders: [Reports]       # папки от root_folder_path, где --allow-delete удаляет наши отчёты и файлы
 ```
 
 - Неизвестный ключ — ошибка: опечатка не превращается в тихий дефолт.
 - `managed_by` должна быть своей у каждого проекта на одном Viya. Иначе проекты будут считать объекты друг друга своими или осиротевшими.
 - Если у расписания нет timezone, а `default_timezone` не задан, конфиг `version: 3` не проходит проверку.
-- Полный пример реального проекта — [examples/aml/](examples/aml/).
+- `root_folder_path` — абсолютный путь. Короткий `/My Folder/...` запрещён (на Viya 3.5 он не находится): пишите полный `/Users/<user>/My Folder/...`. То же правило действует для `root_folder_path` в `jobs/config.yaml`. Если корень задан в обоих файлах, значения должны совпадать.
+- Полный пример реального проекта — [examples/aml/](examples/aml/), пример с деревом `content/` — [examples/content/](examples/content/).
 
 ### Срок хранения запусков (`job_expires_after`)
 
@@ -146,7 +150,7 @@ viya-deploy build -r v1.4 -n v1.4    # из тега/коммита; для от
 viya-deploy build -o /tmp/out        # другой каталог для архива (по умолчанию <repo>/<dist_dir>)
 ```
 
-Перед упаковкой jobs-конфиг из того же ref проверяется по схеме, версии и timezone.
+Перед упаковкой jobs-конфиг и дерево `content/` из того же ref проверяются по схеме, версии и timezone; один джоб в обоих источниках — ошибка.
 
 ### Разворачивание (сервер)
 
@@ -204,6 +208,32 @@ bin/viya-deploy deploy --takeover-id 6889a604-0a74-4094-af21-ca2576e1e369   # з
 **Права учётки.** Расписание запускает джоб от учётки деплоя. Ей нужны права Read на caslib-источник и Write, Promote и DropTable на caslib-приёмник.
 
 **Ограничение.** Чужие Compute-джобы с собственным SAS-кодом (PROC CASUTIL и т.п.) по аргументам не распознаются, поэтому preflight их не находит. Гарантия «все загрузки таблицы под контролем» на них не распространяется.
+
+### Отчёты, файлы и джобы: дерево `content/`
+
+Каталог `content/` (имя задаёт `content_dir`, он должен входить в `content_dirs`) — зеркало SAS Content от `root_folder_path`. Тип объекта задаётся суффиксом:
+
+```
+content/
+  Reports/Sales.report/content.json        отчёт VA «Sales»: content отчёта как есть
+  Reports/Odd.report/report.yaml           необязательно: name: "Client's report: Q1?" — если имя не годится для каталога
+  Reports/Odd.report/content.json
+  Reports/data/limits.csv                  файл SAS Content «limits.csv»
+  Reports/data/limits.csv.meta.yaml        необязательно: content_type: text/csv
+  ETL/load_x.job/job.yaml                  джоб «load_x» в папке ETL: ключи как в jobs/config.yaml, кроме name и code
+  ETL/load_x.job/code.sas                  его SAS-код (у джоба с load: файла code.sas нет)
+```
+
+- Обычные каталоги — папки SAS Content, недостающие создаются. Скрытые имена (`.gitkeep`) пропускаются.
+- Имена в одной папке уникальны по всем типам: отчёт, файл, джоб и подпапка не могут называться одинаково.
+- **Джобы.** `<имя>.job/` — тот же джоб, что в `jobs/config.yaml`: та же схема, дефолты, `expires_after`, `schedule`, `load:`. Папка от корня `content/` становится `folder_name` модуля (может быть вложенной: `A/B`), поэтому джоб нельзя класть прямо в `content/`. `jobs/config.yaml` работает как раньше; оба источника сводятся в одну модель. Один и тот же джоб (папка + имя) в обоих источниках — ошибка при `build` и `deploy`. Расписание без timezone требует `default_timezone`.
+- **Отчёты** деплоятся как есть, источники данных между средами не подменяются. Отчёт ищется по имени среди членов своей папки. Нет — создаётся и получает content. Есть — content сравнивается с сервером без полей, которые Viya меняет сама (`history`, `dateCreated`, `dateModified`, `createdApplicationName`, `createdVersion`, `createdLocale`, `lastModifiedApplicationName`); обновляется только при отличии.
+- **Файлы** сравниваются по sha256 байтов. `Content-Type` берётся из `*.meta.yaml` или по расширению (`.csv` → `text/csv`, `.txt`/`.sas` → `text/plain`, `.json`, `.html`, картинки, `.pdf`…), иначе `application/octet-stream`. Байты берутся из архива сборки: если репозиторий ведётся на Windows с `core.autocrlf`, добавьте в `.gitattributes` репозитория контента `content/** -text`, чтобы концы строк не менялись между машинами.
+- **Параллельные правки.** Обновление идёт с `If-Match` (ETag последнего чтения). Если объект изменили между чтением и записью (HTTP 412), инструмент перечитывает его: если он уже совпадает со сборкой — пропуск, если нет — один повтор (чужая правка перезаписывается, это видно в отчёте), второй 412 — ошибка без перезаписи.
+- **Удаление.** Отчёты и файлы, которых нет в сборке, удаляются только в папках из `managed_folders` и только с `deploy --allow-delete` (в `--dry-run` — список «будет удалено»). Без флага они перечислены в отчёте как лишние. Папки, не перечисленные в `managed_folders` (в том числе сам `root_folder_path` и подпапки управляемых), не трогаются. Служебные файлы джобов (формы и подсказки, у них есть `typeDefName`) не удаляются никогда, job definitions этот шаг не удаляет.
+- В папках модулей джобов `--allow-delete` по-прежнему удаляет лишние job definitions и подпапки, но отчёты и файлы там удаляет только шаг `content/` по правилу выше.
+- Повторный деплой той же сборки даёт 0 create/update. Отчёт деплоя показывает действие по каждому отчёту и файлу (`created`, `updated`, `skipped`, `deleted`, `would_delete`) и счётчики `report_*`, `file_*`.
+- Пример — [examples/content/](examples/content/).
 
 ### Очистка истории запусков (сервер)
 
