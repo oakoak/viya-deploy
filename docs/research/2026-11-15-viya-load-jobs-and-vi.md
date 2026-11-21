@@ -148,6 +148,38 @@ cas _amld terminate;
 
 `%abort cancel` при ошибке нужен, чтобы джоб в Monitoring получил статус failed, а не completed. **[предп.]** Это нужно проверить на нашем compute-контексте.
 
+### 7. Захват со стенда aml3 (2026-11-21): что на самом деле создаёт Data Explorer
+
+Источник: запрос UI, который владелец снял в DevTools, и GET-запросы к стенду (только чтение). Это **[стенд]** — проверено фактом, а не документацией.
+
+**Цепочка**
+1. UI шлёт `POST /SASDataExplorer/ui/jobs/scheduleJob`. Тело — `OracleTableLoad` с `importQueueItemId`, `sessionId` CAS-сессии UI, source/target по URI `/dataTables/...`. Это внутренний backend UI, а не публичный REST.
+2. Data Explorer создаёт **jobRequest** (`createdByApplication=dataMovement`) со **встроенным** определением `type=EXPLORER-PROXY`, `code="null"`. Отдельного определения в папках нет.
+3. Настоящая логика лежит в `arguments.jobDefUri` = системное определение **`Import Table - Data Feeder (v3)`**: `type=casl`, `createdBy=sas.SASDataExplorer`, id `52fa1cae-…`. Определение без папки, есть предыдущие версии v1/v2 (`VERSION_1_DEFINITION_ID`).
+4. Провайдера `EXPLORER-PROXY` в `/jobExecution/providers` **нет** (есть `EXPLORER`, `casl`, `casManager`, `Compute`, `DATAPLAN` и др.). Как прокси исполняется, по стенду не видно: у созданного jobRequest нет ни одного запуска и нет расписания.
+
+**Параметры `Import Table - Data Feeder (v3)`**: `serverId` (обяз., CAS-сервер, у нас `cas-aml3-default`), `sessionId`, `%VAR-sourceCasLib`, `%VAR-sourceTableSourceName` (path в caslib), `%VAR-sourceTable`, `%VAR-destinationCasLib`, `%VAR-destinationTable`, `%VAR-destinationTableLabel`, `%VAR-replace`, `%VAR-persist`, `%VAR-replication`, `%VAR-saveType` (`sashdat`), `%VAR-promote`, `%VAR-vars` (TABLE, список колонок), `%VAR-where` (дефолт `1=1`). Префикс `%VAR-` — так провайдер `casl` передаёт аргументы как переменные CASL.
+
+**Код (CASL, кратко)**: `loadTable` из source caslib в session-таблицу → `table.save` в `<table>.sashdat` в destination caslib → `dropTable` старой глобальной → `loadTable` из sashdat с `promote=true`. Ошибки → `exit 1`. Append нет; окно «таблицы нет» между drop и финальным load есть.
+
+**Прочее на стенде**: 92 определения, из них 45 `casl` (почти все системные от Data Explorer: Import Table для Oracle/Base/CSV/Excel/Hadoop, Load/Unload/Delete Table, Copy CasTable), 3 `casManager` (`CAS Import/Load/Unload Manager`, `sas.casManagement`) — это подтверждает предположение п. 1 про casManager.
+
+**Вывод.** Повторять `scheduleJob` нельзя: внутренний эндпоинт UI, нужна cookie-сессия и CSRF, CAS-сессия UI и очередь импорта, а исполнение идёт через непрозрачный прокси. Рабочие варианты — свой jobRequest на системное casl-определение или своё casl-определение по образцу Data Feeder (см. обсуждение 2026-11-21).
+
+### 8. Проба своего casl-определения на aml3 (2026-11-21)
+
+Скрипт `tests/api/casl_load_probe.py`: scratch-папка, своё определение `type: casl`, jobRequest, запуск, очистка. Источник `ORA_CORE.FSC_TRANSACTION_STATUS_DIM` (4 строки), цель `Public.ZZ_DEPLOY_CASL_<uid>`. Всё **[стенд]**:
+
+- **jobRequest без `arguments`** → `completed` за 1,8 с. Провайдер подставил `defaultValue` всех параметров и дописал перед кодом строки `sourceCasLib="ORA_CORE"; persist=1; …`: CHARACTER — в кавычках, NUMERIC — числом. Значит, модель инструмента «один джоб = определение + jobRequest без аргументов» подходит как есть.
+- `serverId` из `defaultValue` тоже сработал: `session server;` подключается к CAS из параметра, compute-контекст не нужен.
+- Цепочка load → session-таблица `<dest>__STG` → `save .sashdat` → drop → `table.promote target=<dest>` работает. Получилась таблица `scope=global`, 4 строки, файл .sashdat сохранён. Второй загрузки с диска, как у Data Feeder, не нужно, поэтому окно «таблицы нет» сводится к drop + promote.
+- Лог доступен по `logLocation` (`/files/files/{id}/content`) и содержит наши `print` и NOTE/ERROR CAS. В `results.executedCode` лежит итоговый код с подставленными значениями.
+- **Ошибка** (несуществующая таблица, `arguments` в `POST /jobExecution/jobs` переопределяют дефолты) → `state=failed`, в `error.details` — ORA-00942, наш `exit 1` с `UserErrorCode`.
+- **Подвох:** аргументы `%VAR-*` становятся переменными CASL **только для параметров, объявленных в определении**. Необъявленные молча игнорируются: `uninitialized`, значение missing.
+- Ошибка CAS-действия без проверки `status=` **не останавливает** CASL: код идёт дальше, но джоб в итоге `failed` (severity 2). Поэтому каждое действие нужно проверять через `checkStatus` → `exit 1`.
+
+Не проверено: запуск по расписанию (scheduler → jobRequest), вид лога в Environment Manager → Jobs → Monitoring, append, поведение читателей VA во время drop+promote.
+
 ---
 
 ## B. Импорт и экспорт конфигурации SAS Visual Investigator (кратко)
