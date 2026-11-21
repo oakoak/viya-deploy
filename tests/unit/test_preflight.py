@@ -297,3 +297,33 @@ def test_duplicate_definitions_in_folder_is_preflight_error(requests_mock, tmp_p
     report = run_deploy(requests_mock, tmp_path, fake, adopt=["LOAD/load_a"])
     assert mutations(requests_mock) == []
     assert any("более одного" in e for e in _errors(report)), _errors(report)
+
+
+# ---------- наш jobRequest-сирота на таблице-приёмнике ----------
+
+def test_own_orphan_loader_of_target_table_is_warning(requests_mock, tmp_path):
+    """load-джоб переименован: прежний наш jobRequest (jobKey не из конфига) грузит ту же таблицу ->
+    предупреждение с id, jobKey и подсказкой --allow-delete-orphans; деплой проходит."""
+    fake = FakeViya().standard()
+    old_config = LOAD_CONFIG.replace("name: load_a", "name: load_old")
+    first = run_deploy(requests_mock, tmp_path, fake, config_text=old_config)
+    assert first.summary["failed"] == 0
+    old = [r for r in fake.reqs
+           if any(p.get("name") == "jobKey" and p.get("value") == "LOAD/load_old" for p in r.get("properties") or [])]
+    assert len(old) == 1
+
+    report = run_deploy(requests_mock, tmp_path, fake)  # load_old -> load_a
+    assert report.summary["failed"] == 0
+    pre = report.to_dict()["preflight"]
+    assert pre["errors"] == []
+    hits = [w for w in pre["warnings"] if old[0]["id"] in w]
+    assert len(hits) == 1, pre["warnings"]
+    assert "LOAD/load_old" in hits[0] and "LOAD/load_a" in hits[0] and "--allow-delete-orphans" in hits[0]
+
+
+def test_no_own_orphan_no_warning(requests_mock, tmp_path):
+    fake = FakeViya().standard()
+    assert run_deploy(requests_mock, tmp_path, fake).summary["failed"] == 0
+    report = run_deploy(requests_mock, tmp_path, fake)
+    assert report.summary["failed"] == 0
+    assert report.to_dict()["preflight"]["warnings"] == []

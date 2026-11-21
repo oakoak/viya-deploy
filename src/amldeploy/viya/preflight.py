@@ -25,6 +25,9 @@ Preflight load-джобов (фаза 4): проход по всем джоба�
      (+ filter) -> только предупреждение; системные образцы (createdBy=sas.*), enabled:false и
      джобы без расписания помечаются.
    Чужие Compute-джобы со своим SAS-кодом по аргументам не распознаются (ограничение, см. README).
+5. Наш jobRequest-сирота (метка проекта, но jobKey не из текущего конфига — например, load-джоб
+   переименован), грузящий таблицу-приёмник -> только предупреждение (id, jobKey, подсказка
+   --allow-delete-orphans); takeover к нему не применяется.
 
 --takeover-id <id>: только для Data Explorer и casl-jobRequest из п. 4 и чужих jobRequest на
 принимаемом определении из п. 3. Ошибки чтения из Viya (HTTP, RuntimeError) — строки ошибок preflight. Фиксируются ETag и
@@ -255,8 +258,6 @@ def request_kind(request, definition):
         return KIND_DATA_EXPLORER
     if dtype == KIND_CASL:
         return KIND_CASL
-    if dtype == KIND_CAS_MANAGER:
-        return KIND_CAS_MANAGER
     return None
 
 
@@ -400,10 +401,12 @@ def _summary(request, kind, schedules, job_key):
     }
 
 
-def _scan_foreign_requests(client, targets, managed_by, all_scheduler_jobs, server_id=None):
+def _scan_foreign_requests(client, targets, managed_by, all_scheduler_jobs, server_id=None, config_keys=None):
     """targets: {(CASLIB, TABLE): job_key}. Возвращает (loaders, warnings, skipped): loaders — чужие DE/casl
-    на наши таблицы-приёмники; warnings — строки по casManager; skipped — {serverName: n} селекторов
-    casManager на другой CAS-сервер (не server_id), которые не проверялись."""
+    на наши таблицы-приёмники; warnings — строки по casManager и по нашим jobRequest-сиротам (метка проекта,
+    jobKey не из config_keys — например, после переименования load-джоба), которые грузят таблицу-приёмник;
+    skipped — {serverName: n} селекторов casManager на другой CAS-сервер (не server_id), которые не
+    проверялись. config_keys=None — наши jobRequest не проверяются."""
     loaders, warnings, skipped = [], [], {}
     definitions = _DefinitionCache(client)
     target_caslibs = {}
@@ -411,7 +414,8 @@ def _scan_foreign_requests(client, targets, managed_by, all_scheduler_jobs, serv
         target_caslibs.setdefault(lib, []).append((table, key))
 
     for item in client.get_all_items("/jobExecution/jobRequests"):
-        if _get_property(item, "managedBy") == managed_by:
+        own = _get_property(item, "managedBy") == managed_by
+        if own and (config_keys is None or _get_property(item, "jobKey") in config_keys):
             continue
         request = item
         if "arguments" not in request or ("jobDefinition" not in request and not request.get("jobDefinitionUri")):
@@ -421,6 +425,19 @@ def _scan_foreign_requests(client, targets, managed_by, all_scheduler_jobs, serv
         if kind is None:
             continue
         args = effective_arguments(request, definition)
+
+        if own:  # наш сирота: не ошибка и не takeover — его удаляет --allow-delete-orphans
+            if kind not in TAKEOVER_KINDS:
+                continue
+            lib, table = _upper(args.get(ARG_TARGET_CASLIB)), _upper(args.get(ARG_TARGET_TABLE))
+            key = targets.get((lib, table))
+            if key is not None:
+                warnings.append(
+                    f"{key}: таблицу-приёмник {lib}.{table} грузит и наш jobRequest-сирота '{request.get('name')}' "
+                    f"(id={request.get('id')}, jobKey={_get_property(request, 'jobKey')}, расписание: "
+                    f"{'есть' if _schedules(request['id'], all_scheduler_jobs) else 'нет'}) — джоба с таким "
+                    f"jobKey нет в конфиге (переименован?). Удалить: deploy --allow-delete-orphans")
+            continue
 
         if kind in TAKEOVER_KINDS:
             key = targets.get((_upper(args.get(ARG_TARGET_CASLIB)), _upper(args.get(ARG_TARGET_TABLE))))
@@ -593,7 +610,8 @@ def run(client, env, config, managed_by, adopt=(), takeover_ids=(), log=print):
         for job in jobs:
             targets[load_jobs.target_key(job)] = job_requests.build_job_key(folder_name, job["name"])
     scanned = stage("поиск чужих загрузчиков (/jobExecution/jobRequests)",
-                    lambda: _scan_foreign_requests(client, targets, managed_by, all_scheduler_jobs, result.server_id))
+                    lambda: _scan_foreign_requests(client, targets, managed_by, all_scheduler_jobs, result.server_id,
+                                                   config_keys=set(all_jobs)))
     loaders, warnings, skipped = scanned or ([], [], {})
     known = {l["id"] for l in loaders}
     loaders = loaders + [r for r in adopted_requests if r["id"] not in known]

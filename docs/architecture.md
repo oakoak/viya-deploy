@@ -31,7 +31,7 @@
 
 | Модуль | Ответственность |
 |---|---|
-| `cli.py` | argparse, подкоманды, `--root` (алиас `--custom-config-root`), `--env-file`, `--insecure`; `--adopt`/`--takeover-id` у `deploy`/`release`/`switch`; поиск корня git-репозитория (`_find_repo_root`); `prog` берётся из имени вызова (`viya-deploy` или `aml-deploy`); код возврата 1, если в Viya-отчёте есть `failed`. |
+| `cli.py` | argparse, подкоманды (в том числе `cleanup-history`), `--root` (алиас `--custom-config-root`), `--env-file`, `--insecure`; `--adopt`/`--takeover-id` у `deploy`/`release`/`switch`; поиск корня git-репозитория (`_find_repo_root`); `prog` берётся из имени вызова (`viya-deploy` или `aml-deploy`); код возврата 1, если в Viya-отчёте есть `failed`. |
 | `__main__.py` | `python -m amldeploy`. |
 | `version.py` | `FORMAT_VERSION = 3` (пишет build), `SUPPORTED_FORMAT_VERSIONS = (2, 3)` (принимаются при чтении), `TOOL_VERSION` (только для информации). |
 | `legacy.py` | **Единственное** место legacy-значений формата v2: `managedBy=deploy_job`, timezone `Europe/Moscow` для конфигов версии 2, `content_dirs [env, jobs]`, пути `jobs/config.yaml` и `jobs/config.schema.yaml`, ключи `AML_DEPLOY_VIYA_*`, имена `aml-deploy.env` и `aml_deploy.log`. |
@@ -47,13 +47,14 @@
 | `viya/client.py` | `ViyaClient`: OAuth password grant, одна `requests.Session` с проверкой TLS, таймаутами и повторами GET; пагинация по `links.next`. Создаётся лениво, только когда команда идёт в Viya. |
 | `viya/config/loader.py` | Загрузка jobs-конфига, JSON Schema, `version ∈ SUPPORTED_FORMAT_VERSIONS`, бизнес-правила (уникальные имена, timezone), дефолты (`type=Compute`, `description=""`, `parameters=[]`, `parameters[].version=1`). |
 | `viya/deploy.py` | Оркестратор деплоя в Viya (раздел 8); `preflight_build` — preflight load-джобов сборки до переключения `current`. |
-| `viya/preflight.py` | Preflight load-джобов (только GET, до первого изменяющего запроса): `serverId`, caslib, определение без метки / `--adopt`, чужие загрузчики той же таблицы / `--takeover-id`; удаление перехваченных после деплоя (`execute_takeovers`). |
+| `viya/preflight.py` | Preflight load-джобов (только GET, до первого изменяющего запроса): `serverId`, caslib, определение без метки / `--adopt`, чужие загрузчики той же таблицы / `--takeover-id`, предупреждение о нашем jobRequest-сироте на той же таблице; удаление перехваченных после деплоя (`execute_takeovers`). |
 | `viya/load_jobs.py` | Генерация casl-определения load-джоба (`render_definition`), метка и сравнение; формат — [load-jobs.md](load-jobs.md). |
 | `viya/folders.py` | Папки SAS Content: поиск и создание пути (в dry-run не создаются). |
 | `viya/job_definitions.py` | Создание, обновление и пропуск job definition по `name, description, type, code, parameters`. |
 | `viya/job_requests.py` | jobRequest'ы с метками `managedBy=<managed_by>` и `jobKey=<folder>/<job>`; срок хранения запусков `expiresAfter` (создание и PUT на месте). |
 | `viya/scheduler.py` | Расписания `minutely`, `hourly`, `daily`; сравнение без учёта `startDate`. |
 | `viya/cleanup.py` | Лишние объекты и пустые папки в управляемых папках. |
+| `viya/history.py` | Подкоманда `cleanup-history`: удаление старых завершённых запусков (`/jobExecution/jobs`) наших джобов вместе с логами, пачками; см. [раздел 8a](#8a-очистка-истории-запусков-viyahistoryrun). |
 | `viya/orphans.py` | Анализ окружения: наши осиротевшие jobRequest'ы, чужие jobRequest'ы на наших определениях, битые ссылки. |
 | `viya/reporting.py` | Отчёт: консоль и `logs/deploy_report.{json,txt}` (`deploy_report.dry-run.*` для dry-run, `deploy_report.preflight.*` для preflight до переключения): разделы preflight (`serverId`, предупреждения, ошибки) и перехваченных объектов с резервной копией. |
 | `bin/viya-deploy` | Bash-лаунчер: `TOOL_DIR` — по расположению лаунчера; корень `custom_config` — из `bin/viya-deploy.config`, иначе из legacy `bin/aml-deploy.config`; запуск `venv/bin/python` с `PYTHONPATH=src` и текущим каталогом, убранным из `sys.path`. |
@@ -191,7 +192,7 @@ SAS-потребители должны ссылаться на `custom_config/c
 
 ## 7. Jobs-конфиг
 
-Путь задаёт `deploy.yaml: jobs_config` (дефолт `jobs/config.yaml`), на сервере он читается из `current/`. Схема — JSON Schema draft-07: `jobs_schema` из `deploy.yaml`, если задан; иначе legacy `jobs/config.schema.yaml` из сборки, но только для конфига `version: 2`; иначе схема из пакета (`amldeploy/schemas/config.schema.yaml`). Выбор делает `ProjectConfig.schema_path` (сервер) и `build._schema_text` (build) по одному правилу (`legacy_schema_applies(version)`). Legacy-схема AML v2 (`additionalProperties: false`) не знает новых ключей джоба (`loader.NEW_JOB_KEYS`: `expires_after`); если она их встречает, загрузчик выдаёт отдельную ошибку с подсказкой перейти на `version: 3`.
+Путь задаёт `deploy.yaml: jobs_config` (дефолт `jobs/config.yaml`), на сервере он читается из `current/`. Схема — JSON Schema draft-07: `jobs_schema` из `deploy.yaml`, если задан; иначе legacy `jobs/config.schema.yaml` из сборки, но только для конфига `version: 2`; иначе схема из пакета (`amldeploy/schemas/config.schema.yaml`). Выбор делает `ProjectConfig.schema_path` (сервер) и `build._schema_text` (build) по одному правилу (`legacy_schema_applies(version)`). Legacy-схема AML v2 (`additionalProperties: false`) не знает новых ключей джоба (`loader.NEW_JOB_KEYS = ("expires_after", "load")`); если она их встречает, загрузчик выдаёт отдельную ошибку с подсказкой перейти на `version: 3`.
 
 ```yaml
 version: 3                     # 2 или 3
@@ -210,9 +211,17 @@ modules:                       # minItems: 1
           every: 1
           at: "02:30"
           timezone: UTC        # нет — default_timezone из deploy.yaml; для version 2 — legacy-дефолт
+      - name: load_party_dim   # load-джоб: вместо code/type/parameters — load (нужна схема v3 из пакета)
+        load:
+          source: {caslib: ORA_CORE, table: PARTY_DIM}
+          target: {caslib: Public, table: PARTY_DIM}   # table необязательно, по умолчанию = source.table
+          in_memory_only: false                        # необязательно, по умолчанию false
+        schedule: {type: daily, every: 1, at: "03:30", timezone: UTC}
 ```
 
-Сверх схемы проверяются версия, уникальность имён job'ов в модуле, `expires_after` (длительность больше нуля, `fullmatch`) и существование timezone. `expires_after` — ключ деплоя: в payload job definition он не попадает (`deploy._definition_payload`). Строгая проверка timezone — при наличии `zoneinfo` (Python 3.9+); на 3.8 без backports она пропускается.
+Формат секции `load:` и генерируемое casl-определение — [load-jobs.md](load-jobs.md).
+
+Сверх схемы проверяются версия, уникальность имён job'ов в модуле, имена caslib и таблиц load-джобов (повторно, `fullmatch` по `load_jobs.CAS_NAME_RE`: `pattern` схемы пропускает завершающий `\n`), уникальность таблицы-приёмника (`caslib.table` без учёта регистра) по всем модулям, `expires_after` (длительность больше нуля, `fullmatch`) и существование timezone. `expires_after` — ключ деплоя: в payload job definition он не попадает (`deploy._definition_payload`). Строгая проверка timezone — при наличии `zoneinfo` (Python 3.9+); на 3.8 без backports она пропускается.
 
 ## 8. Деплой в SAS Viya (`viya/deploy.run`)
 
@@ -222,6 +231,7 @@ modules:                       # minItems: 1
    - caslib — `GET /casManagement/servers/{id}/caslibs/{lib}` (имя без учёта регистра, 404 — нет). Источник — DBMS: `type` равен имени движка (на стенде `oracle`), а не `PATH`/`DNFS`/`HDFS`/облачное хранилище. Приёмник существует; при `in_memory_only: false` он файловый (`PATH`/`DNFS`/`HDFS`).
    - Определение с именем load-джоба в папке деплоя без `properties.managedBy` проекта → ошибка, кроме `--adopt <folder>/<job>`: тогда PUT на месте (тип Compute → casl, id сохраняется, проба P4). Compute-джобов правило не касается. Чужие jobRequest на принимаемом определении (`find_all_by_job_definition_uri`; наш прежний — `managedBy` проекта и `jobKey` джоба — не считается) → ошибка, кроме `--takeover-id`.
    - Чужие jobRequest (без нашей `managedBy`): Data Explorer (`createdByApplication=dataMovement` / `EXPLORER-PROXY`) и jobRequest на casl-определения — `%VAR-destinationCasLib` + `%VAR-destinationTable` (аргументы поверх `defaultValue` параметров определения), без учёта регистра → ошибка, кроме `--takeover-id`. `casManager` — `options.selectors[].outputCaslib` + `filter` (eq/in/contains/startsWith/endsWith/and/or/not; неразобранный фильтр считается возможным совпадением, маска файлов `endsWith(...,'.csv')` помечается «не сопоставлялась») → только предупреждение с пометками «системный образец», `enabled:false`, «без расписания». Селекторы с `serverName` другого CAS-сервера пропускаются (одна строка в отчёте). Тип определения `casManager` проверяется раньше `createdByApplication`.
+   - Наш jobRequest-сирота (метка `managedBy` проекта, но `jobKey` нет в текущем конфиге — например, load-джоб переименован), грузящий таблицу-приёмник → только предупреждение с `id` и `jobKey` и подсказкой `--allow-delete-orphans`; `--takeover-id` к нему не применяется.
    - Ошибки чтения (HTTP 403/5xx, `RuntimeError` вроде двух одноимённых объектов) превращаются в строки ошибок preflight: отчёт пишется, код 1, без трассировки. Если элемент списка jobRequest без `arguments`, читается полный объект.
 2. Для каждого модуля:
    - папка `root_folder_path/folder_name` (недостающие уровни создаются; в dry-run — нет, job'ы в отсутствующей папке считаются «будут созданы»);
@@ -246,6 +256,17 @@ modules:                       # minItems: 1
   - GET — при ошибках соединения и ответах 502/503/504 (urllib3 `Retry` на адаптере сессии);
   - получение токена — при ошибках соединения/таймауте и 502/503/504, только циклом в `fetch_token` (запрос токена идёт через копию сессии без `Retry`, поэтому попытки не перемножаются);
   - POST/PUT/DELETE к API при ответах сервера (в том числе 5xx) и при обрыве после отправки не повторяются. При ошибке *установки* соединения (запрос ещё не отправлен) urllib3 повторяет любой метод — это безопасно, сервер запроса не получал.
+
+## 8a. Очистка истории запусков (`viya/history.run`)
+
+Подкоманда `cleanup-history --older-than <ISO 8601> [--limit N] [--dry-run] [--managed-by <метка>]` — разовая расчистка запусков, накопившихся до появления `expiresAfter`.
+
+- Удаляются только **наши** завершённые запуски: по метке, встроенной в сам запуск, — `jobRequest.properties.managedBy` (серверный фильтр `eq(jobRequest.properties.managedBy,…)` + `lt(creationTimeStamp,…)` + `not(in(state,'pending','running'))`, проба P6). Поэтому находятся и запуски уже пересозданных jobRequest. Метка, состояние и дата каждого запуска перепроверяются перед DELETE.
+- Метка — `--managed-by`, иначе `managed_by` из `deploy.yaml` активной сборки (сборка v2 без `deploy.yaml` — legacy-метка с предупреждением; нет активной сборки и `--managed-by` — ошибка без запросов к Viya).
+- `--older-than` не меньше `P1D` (`MIN_OLDER_THAN`); если срок хранения какого-то джоба активной сборки больше, выводится предупреждение со списком джобов.
+- Пачками (`BATCH_SIZE`) от старых к новым (`sortBy=creationTimeStamp:ascending,id:ascending`), полный список не выкачивается; `--limit` ограничивает число удалений за прогон, повторный запуск продолжает с того же места. Отдельный DELETE лога не нужен: Viya удаляет его вместе с запуском.
+- Остановка с кодом 1: 20 ошибок DELETE подряд (`MAX_CONSECUTIVE_ERRORS`) или ответ 401. Код 1 и при частичных ошибках.
+- Аудит: перед первым DELETE — сводка (`cleanup-history-plan`: сколько, диапазон дат, id первого и последнего), по завершении — итог (`cleanup-history`), прерванный прогон — со статусом FAIL. `--dry-run` ничего не удаляет и в журнал не пишет.
 
 ## 9. Реквизиты Viya: env-файл
 
