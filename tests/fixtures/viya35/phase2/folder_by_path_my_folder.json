@@ -1,0 +1,38 @@
+{
+  "body": {
+    "details": [
+      "traceId: cfb5ed66776b5941",
+      "path: /folders/folders/@item"
+    ],
+    "errorCode": 11512,
+    "httpStatusCode": 404,
+    "links": [],
+    "message": "No folders match the search criteria.",
+    "version": 2
+  },
+  "body_bytes": 184,
+  "body_sha256": "713ea20722e9a4094231b4c11ad4abce3083462d9905c8f8d518da71657efe69",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/vnd.sas.error+json;version=2;charset=UTF-8",
+    "Date": "Sat, 21 Nov 2026 11:17:17 GMT",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=99",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/folders/folders/@item?path=%2FMy+Folder"
+  },
+  "status": 404
+}

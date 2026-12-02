@@ -1,5 +1,8 @@
 """Тесты ViyaClient через мок HTTP (requests-mock перехватывает и запросы через Session)."""
-from amldeploy.viya.client import ViyaClient, build_host
+from urllib.parse import parse_qs
+
+from amldeploy.env_file import viya_connection
+from amldeploy.viya.client import ViyaClient
 
 ENV = {
     "AML_DEPLOY_VIYA_TENANT": "aml3",
@@ -10,23 +13,27 @@ ENV = {
 HOST = "https://aml3.example.local"
 
 
-def test_build_host():
-    assert build_host(ENV) == HOST
+def _quiet(*_a):
+    pass
+
+
+def test_legacy_env_builds_host():
+    assert viya_connection(ENV, log=_quiet).url == HOST
 
 
 def test_from_env_fetches_token(requests_mock):
     requests_mock.post(f"{HOST}/SASLogon/oauth/token", json={"access_token": "tok"})
-    client = ViyaClient.from_env(ENV)
+    client = ViyaClient.from_env(ENV, log=_quiet)
     assert client.token == "tok"
     assert client.host == HOST
     # проверим, что ушёл grant_type=password с логином/паролем
-    body = requests_mock.last_request.text
-    assert "grant_type=password" in body and "username=u" in body and "password=p" in body
+    form = parse_qs(requests_mock.last_request.text, strict_parsing=True)
+    assert form == {"grant_type": ["password"], "username": ["u"], "password": ["p"]}
 
 
 def _client(requests_mock):
     requests_mock.post(f"{HOST}/SASLogon/oauth/token", json={"access_token": "tok"})
-    return ViyaClient.from_env(ENV)
+    return ViyaClient.from_env(ENV, log=_quiet)
 
 
 def test_get_json_returns_none_on_404(requests_mock):

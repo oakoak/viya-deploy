@@ -1,0 +1,6 @@
+# Пример проекта с деревом content/ (фаза 2): отчёт VA, файл SAS Content и джоб в виде каталога *.job/.
+project: example
+content_dirs: [content]          # jobs/config.yaml не нужен: все объекты лежат в content/
+root_folder_path: /Public/Example   # корень SAS Content проекта; '/My Folder/...' запрещён — пишите /Users/<user>/My Folder/...
+managed_by: example_deploy
+default_timezone: UTC

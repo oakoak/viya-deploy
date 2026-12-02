@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Лаунчер viya-deploy — единая точка входа для СБОРКИ и ДЕПЛОЯ одним и тем же кодом.
+# Одна FORMAT_VERSION внутри пакета => собранное этим инструментом гарантированно совместимо
+# с деплоем этим же инструментом (см. src/amldeploy/version.py).
+#
+# Что откуда берётся (переменные окружения НЕ требуются):
+#   * TOOL_DIR (venv + src)     — выводится из расположения самого лаунчера (bin/ -> корень тула);
+#   * CUSTOM_CONFIG_ROOT        — из bin/viya-deploy.config, который пишет bootstrap.sh при установке
+#                                 (его аргумент). Это корень custom_config на сервере: env-файл,
+#                                 logs/, build/, симлинк current. Если его нет, читается
+#                                 bin/aml-deploy.config, записанный bootstrap.sh версии v2.
+# Если config-файла нет (dev-checkout без bootstrap) — запускаемся без --root,
+# тогда корнем служит текущий каталог (достаточно для `build`).
+#
+# bin/aml-deploy — тонкая обёртка над этим лаунчером (имя v2, для совместимости).
+set -euo pipefail
+
+# имя в usage/help: viya-deploy или aml-deploy (передаёт обёртка bin/aml-deploy)
+PROG="${VIYA_DEPLOY_LAUNCHER_PROG:-viya-deploy}"
+unset VIYA_DEPLOY_LAUNCHER_PROG
+case "$PROG" in viya-deploy|aml-deploy) ;; *) PROG="viya-deploy" ;; esac
+
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)/$(basename "${BASH_SOURCE[0]}")"
+if command -v realpath >/dev/null 2>&1; then SELF="$(realpath "$SELF")"; fi
+BIN_DIR="$(dirname "$SELF")"
+TOOL_DIR="$(dirname "$BIN_DIR")"
+
+CUSTOM_CONFIG_ROOT=""
+for CONFIG_FILE in "$BIN_DIR/viya-deploy.config" "$BIN_DIR/aml-deploy.config"; do
+  if [ -f "$CONFIG_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$CONFIG_FILE"
+    break
+  fi
+done
+
+VENV_PY="$TOOL_DIR/venv/bin/python"
+if [ ! -x "$VENV_PY" ]; then
+  echo "$PROG: venv не найден ($VENV_PY)." >&2
+  echo "            Запустите один раз: $BIN_DIR/bootstrap.sh <custom_config_root>" >&2
+  exit 1
+fi
+
+export PYTHONPATH="$TOOL_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
+
+# argv[0] = имя инструмента (для usage/help); текущий каталог убирается из sys.path, чтобы файлы
+# в каталоге запуска (например, *.py в репозитории контента) не подменяли модули.
+PY_MAIN='import sys
+sys.path[:] = [p for p in sys.path if p not in ("", ".")]
+sys.argv = sys.argv[1:]
+from amldeploy.cli import main
+sys.exit(main())'
+
+if [ -n "${CUSTOM_CONFIG_ROOT:-}" ]; then
+  exec "$VENV_PY" -c "$PY_MAIN" "$PROG" --root "$CUSTOM_CONFIG_ROOT" "$@"
+else
+  exec "$VENV_PY" -c "$PY_MAIN" "$PROG" "$@"
+fi

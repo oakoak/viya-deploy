@@ -1,0 +1,13 @@
+{
+  "error": {
+    "details": [],
+    "errorCode": 19050,
+    "httpStatusCode": 500,
+    "links": [],
+    "message": "com.sas.casproxy.jobexecutionprovider.exceptions.GettingCasMgmtException: The HTTP method \"POST\" is not supported.",
+    "remediation": "Check that the specified CAS server is running.  Check that a valid server id was used.",
+    "version": 2
+  },
+  "log": "ServerErrorException: com.sas.casproxy.jobexecutionprovider.exceptions.GettingCasMgmtException: The HTTP method \"POST\" is not supported.  Http Status: 500 INTERNAL_SERVER_ERROR Error Code: 19050\nremediation: Check that the specified CAS server is running.  Check that a valid server id was used.",
+  "state": "failed"
+}

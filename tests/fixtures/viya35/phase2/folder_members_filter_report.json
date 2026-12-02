@@ -1,0 +1,161 @@
+{
+  "body": {
+    "accept": "application/vnd.sas.content.folder.member",
+    "count": 1,
+    "items": [
+      {
+        "added": "2025-12-10T12:02:27.081Z",
+        "contentType": "report",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-12-10T12:02:26.987Z",
+        "iconUri": "/reports/icons/report.gif",
+        "id": "91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-12-10T12:02:27.666Z",
+        "name": "Отчет тест витрины",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+        "version": 2
+      }
+    ],
+    "limit": 100,
+    "links": [
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "GET",
+        "rel": "collection",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?filter=and(eq(name,'%D0%9E%D1%82%D1%87%D0%B5%D1%82%20%D1%82%D0%B5%D1%81%D1%82%20%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B'),eq(contentType,'report'))&followReferences=false&recursive=false&start=0&limit=100",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?filter=and(eq(name,'%D0%9E%D1%82%D1%87%D0%B5%D1%82%20%D1%82%D0%B5%D1%81%D1%82%20%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B'),eq(contentType,'report'))&followReferences=false&recursive=false&start=0&limit=100"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "POST",
+        "rel": "createMember",
+        "responseType": "application/vnd.sas.content.folder.member",
+        "type": "application/vnd.sas.content.folder.member",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      }
+    ],
+    "name": "members",
+    "start": 0,
+    "version": 2
+  },
+  "body_bytes": 4950,
+  "body_sha256": "a4f9533ce4240af9c27a051bd0c74813b9f37724c20ad2e69e7085316e5daebd",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/json; charset=utf-8",
+    "Date": "Sat, 21 Nov 2026 11:17:21 GMT",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=86",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?filter=and%28eq%28name%2C%27%D0%9E%D1%82%D1%87%D0%B5%D1%82+%D1%82%D0%B5%D1%81%D1%82+%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B%27%29%2Ceq%28contentType%2C%27report%27%29%29&limit=100"
+  },
+  "status": 200
+}

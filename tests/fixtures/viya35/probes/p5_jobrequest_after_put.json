@@ -1,0 +1,22 @@
+{
+  "arguments": {},
+  "createdBy": "admin_aml3",
+  "creationTimeStamp": "2026-11-21T09:21:49.486Z",
+  "expiresAfter": "PT2M",
+  "id": "818429f4-aa34-410b-8469-3e3971f8c94b",
+  "jobDefinitionUri": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172",
+  "modifiedBy": "admin_aml3",
+  "modifiedTimeStamp": "2026-11-21T09:21:50.040Z",
+  "name": "p5_4e780cba",
+  "properties": [
+    {
+      "name": "managedBy",
+      "value": "amldeploy_probe"
+    },
+    {
+      "name": "jobKey",
+      "value": "PROBE/p5_4e780cba"
+    }
+  ],
+  "version": 3
+}

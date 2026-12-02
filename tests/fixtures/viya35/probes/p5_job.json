@@ -1,0 +1,110 @@
+{
+  "createdBy": "admin_aml3",
+  "creationTimeStamp": "2026-11-21T09:21:50.567Z",
+  "elapsedTime": 3106,
+  "endTimeStamp": "2026-11-21T09:21:53.673Z",
+  "expirationTimeStamp": "2026-11-21T09:23:53.673Z",
+  "heartbeatInterval": 0,
+  "heartbeatTimeStamp": "2026-11-21T09:21:50.711Z",
+  "id": "09cb8a36-9926-408b-b5e7-60520855b769",
+  "jobRequest": {
+    "arguments": {
+      "serverId": "cas-aml3-default"
+    },
+    "createdBy": "admin_aml3",
+    "createdByApplication": "jobExecution",
+    "creationTimeStamp": "2026-11-21T09:21:49.486Z",
+    "expiresAfter": "PT2M",
+    "id": "818429f4-aa34-410b-8469-3e3971f8c94b",
+    "jobDefinition": {
+      "code": "session server;\nprint \"probe ok\";\n",
+      "createdBy": "admin_aml3",
+      "creationTimeStamp": "2026-11-21T09:21:49.095Z",
+      "id": "1332e6ea-1114-4775-8357-b895a18c7172",
+      "links": [
+        {
+          "href": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172",
+          "method": "GET",
+          "rel": "self",
+          "type": "application/vnd.sas.job.definition",
+          "uri": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172"
+        },
+        {
+          "href": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172",
+          "method": "GET",
+          "rel": "alternate",
+          "type": "application/vnd.sas.summary",
+          "uri": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172"
+        },
+        {
+          "href": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172",
+          "method": "PUT",
+          "rel": "update",
+          "responseType": "application/vnd.sas.job.definition",
+          "type": "application/vnd.sas.job.definition",
+          "uri": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172"
+        },
+        {
+          "href": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172",
+          "method": "DELETE",
+          "rel": "delete",
+          "uri": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172"
+        }
+      ],
+      "modifiedBy": "admin_aml3",
+      "modifiedTimeStamp": "2026-11-21T09:21:49.095Z",
+      "name": "p5_4e780cba",
+      "parameters": [
+        {
+          "defaultValue": "cas-aml3-default",
+          "label": "serverId",
+          "name": "serverId",
+          "required": false,
+          "type": "CHARACTER",
+          "version": 1
+        }
+      ],
+      "properties": [],
+      "type": "casl",
+      "version": 2
+    },
+    "jobDefinitionUri": "/jobDefinitions/definitions/1332e6ea-1114-4775-8357-b895a18c7172",
+    "links": [
+      {
+        "href": "/jobExecution/jobRequests/818429f4-aa34-410b-8469-3e3971f8c94b",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.job.execution.job.request",
+        "uri": "/jobExecution/jobRequests/818429f4-aa34-410b-8469-3e3971f8c94b"
+      }
+    ],
+    "modifiedBy": "admin_aml3",
+    "modifiedTimeStamp": "2026-11-21T09:21:50.040Z",
+    "name": "p5_4e780cba",
+    "properties": [
+      {
+        "name": "managedBy",
+        "value": "amldeploy_probe"
+      },
+      {
+        "name": "jobKey",
+        "value": "PROBE/p5_4e780cba"
+      }
+    ],
+    "version": 3
+  },
+  "logLocation": "/files/files/b973fc45-4475-4268-be3c-bd5e25e8fefa",
+  "modifiedBy": "admin_aml3",
+  "modifiedTimeStamp": "2026-11-21T09:21:53.674Z",
+  "results": {
+    "debugInfo_1": "",
+    "executedCode": "session server;\nprint \"probe ok\";\n",
+    "reason_1": "0",
+    "severity_1": "0",
+    "statusCode_1": "0",
+    "status_1": ""
+  },
+  "state": "completed",
+  "submittedByApplication": "jobExecution",
+  "version": 4
+}

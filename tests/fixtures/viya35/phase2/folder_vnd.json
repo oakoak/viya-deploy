@@ -1,0 +1,133 @@
+{
+  "body": {
+    "createdBy": "admin_aml3",
+    "creationTimeStamp": "2025-01-29T08:01:35.847Z",
+    "description": "My Folder for admin_aml3",
+    "id": "0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+    "links": [
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.content.folder",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+      },
+      {
+        "href": "/folders/folders/69e6e102-cefe-4592-a46d-1b705812e4af",
+        "method": "GET",
+        "rel": "up",
+        "type": "application/vnd.sas.content.folder",
+        "uri": "/folders/folders/69e6e102-cefe-4592-a46d-1b705812e4af"
+      },
+      {
+        "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/@new/name?value={newname}&type={newtype}",
+        "method": "PUT",
+        "rel": "validateNewMemberName",
+        "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/@new/name?value={newname}&type={newtype}"
+      },
+      {
+        "href": "/folders/ancestors?childUri=/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "method": "GET",
+        "rel": "ancestors",
+        "type": "application/vnd.sas.content.folder.ancestor",
+        "uri": "/folders/ancestors?childUri=/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "method": "DELETE",
+        "rel": "delete",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21?recursive=true",
+        "method": "DELETE",
+        "rel": "deleteRecursively",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21?recursive=true"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "itemType": "application/vnd.sas.content.folder.member",
+        "method": "GET",
+        "rel": "members",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "POST",
+        "rel": "addMember",
+        "type": "application/vnd.sas.content.folder.member",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      },
+      {
+        "href": "/folders/folders?parentFolderUri=/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "method": "POST",
+        "rel": "createChild",
+        "type": "application/vnd.sas.content.folder",
+        "uri": "/folders/folders?parentFolderUri=/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "method": "GET",
+        "rel": "transferExport",
+        "responseType": "application/vnd.sas.transfer.object",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "method": "PUT",
+        "rel": "transferImportUpdate",
+        "responseType": "application/vnd.sas.summary",
+        "type": "application/vnd.sas.transfer.object",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+      },
+      {
+        "href": "/folders/folders",
+        "method": "POST",
+        "rel": "transferImport",
+        "responseType": "application/vnd.sas.summary",
+        "type": "application/vnd.sas.transfer.object",
+        "uri": "/folders/folders"
+      }
+    ],
+    "memberCount": 10,
+    "modifiedBy": "admin_aml3",
+    "modifiedTimeStamp": "2025-12-10T12:02:27.087Z",
+    "name": "My Folder",
+    "parentFolderUri": "/folders/folders/69e6e102-cefe-4592-a46d-1b705812e4af",
+    "properties": {
+      "allowMove": "false"
+    },
+    "type": "myFolder",
+    "version": 1
+  },
+  "body_bytes": 3183,
+  "body_sha256": "aab30284d10d50b696f6f0d05277baf1bc51c43adc7dc41188beaf57fba2e991",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Location": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/vnd.sas.content.folder+json",
+    "Date": "Sat, 21 Nov 2026 11:17:18 GMT",
+    "ETag": "\"-1522699638\"",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=95",
+    "Last-Modified": "Wed, 10 Dec 2025 12:02:27 GMT",
+    "Location": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/vnd.sas.content.folder+json",
+    "method": "GET",
+    "url": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+  },
+  "status": 200
+}

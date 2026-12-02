@@ -1,0 +1,38 @@
+{
+  "body": {
+    "details": [
+      "traceId: 89413c603152bcfe",
+      "path: /reports/reports/4388d099-cbda-4c2a-842a-158056aa738c/content"
+    ],
+    "errorCode": 0,
+    "httpStatusCode": 415,
+    "links": [],
+    "message": "Invalid media type 'application/json': unsupported",
+    "version": 2
+  },
+  "body_bytes": 232,
+  "body_sha256": "d77648af7e22ee990a8b7a30a00ac84b2e39303faf7c0f53781abe48118902c9",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/vnd.sas.error+json;version=2;charset=UTF-8",
+    "Date": "Sat, 21 Nov 2026 11:17:20 GMT",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=88",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c/content"
+  },
+  "status": 415
+}

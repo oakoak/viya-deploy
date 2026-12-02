@@ -1,0 +1,122 @@
+$schema: "http://json-schema.org/draft-07/schema#"
+type: object
+required: [version, root_folder_path, modules]
+additionalProperties: false
+definitions:
+  cas_name:
+    description: "Имя caslib или таблицы CAS: латиница, цифры, '_', не с цифры, до 32 символов."
+    type: string
+    maxLength: 32  # '$' в python-regex допускает завершающий '\n'
+    pattern: "^[A-Za-z_][A-Za-z0-9_]{0,31}$"
+properties:
+  version:
+    description: "Версия формата конфига: 2 (формат до фазы 1) или 3; должна входить в SUPPORTED_FORMAT_VERSIONS инструмента (проверяется при сборке и деплое)."
+    type: integer
+    minimum: 1
+  root_folder_path:
+    description: "Корневая папка SAS Content проекта, абсолютный путь. Короткий '/My Folder/...' запрещён (на Viya 3.5 не резолвится) — пишите '/Users/<user>/My Folder/...'. Если root_folder_path задан и в deploy.yaml, значения должны совпадать."
+    type: string
+    minLength: 1
+  modules:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [folder_name, jobs]
+      additionalProperties: false
+      properties:
+        folder_name:
+          description: "Папка модуля от root_folder_path; может быть вложенной ('A/B') — так задаются джобы из дерева content/<папка>/<имя>.job/."
+          type: string
+          minLength: 1
+        jobs:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name]
+            additionalProperties: false
+            oneOf:
+              - required: [code]
+                not: {required: [load]}
+              - required: [load]
+                not:
+                  anyOf:
+                    - required: [type]
+                    - required: [code]
+                    - required: [parameters]
+            description: "У джоба ровно одно из: code (SAS-код, Compute) или load (загрузка таблицы в CAS); рядом с load нельзя type, code и parameters."
+            properties:
+              name: {type: string, minLength: 1}
+              description: {type: string}
+              type:
+                description: "По умолчанию 'Compute' (константа), указывать нужно только для нестандартных job'ов."
+                type: string
+                minLength: 1
+              code: {type: string, minLength: 1}
+              expires_after:
+                description: "Срок хранения запусков и их логов (jobRequest.expiresAfter), ISO 8601 длительность больше нуля: P7D, PT72H, PT30M. Переопределяет job_expires_after из deploy.yaml; действует только для джобов с расписанием (у них есть наш jobRequest). Годы, месяцы и недели не поддерживаются."
+                type: string
+                maxLength: 32  # '$' в python-regex допускает завершающий '\n'; полная проверка — в загрузчике
+                pattern: "^P(?=\\d|T\\d)(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$"
+              load:
+                description: "Загрузка таблицы в CAS целиком (replace): генерируется casl job definition, см. docs/load-jobs.md."
+                type: object
+                additionalProperties: false
+                required: [source, target]
+                properties:
+                  source:
+                    description: "Источник: таблица DBMS-caslib (Oracle и т.п.)."
+                    type: object
+                    additionalProperties: false
+                    required: [caslib, table]
+                    properties:
+                      caslib: {$ref: "#/definitions/cas_name"}
+                      table: {$ref: "#/definitions/cas_name"}
+                  target:
+                    description: "Приёмник: CAS-библиотека и таблица (по умолчанию table = source.table)."
+                    type: object
+                    additionalProperties: false
+                    required: [caslib]
+                    properties:
+                      caslib: {$ref: "#/definitions/cas_name"}
+                      table: {$ref: "#/definitions/cas_name"}
+                  in_memory_only:
+                    description: "true - таблица только в памяти CAS, .sashdat не сохраняется (после рестарта CAS таблицы нет до следующего запуска)."
+                    type: boolean
+                    default: false
+              parameters:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [name, type]
+                  properties:
+                    name: {type: string, minLength: 1}
+                    type: {type: string, minLength: 1}
+                    defaultValue: {type: string}
+                    label: {type: string}
+                    required: {type: boolean}
+              schedule:
+                oneOf:
+                  - description: "daily - раз в N дней, в конкретное время"
+                    type: object
+                    additionalProperties: false
+                    required: [type, every, at]
+                    properties:
+                      type: {const: daily}
+                      every: {type: integer, minimum: 1}
+                      at:
+                        description: "время запуска, формат HH:MM (24ч)"
+                        type: string
+                        maxLength: 5  # '$' в python-regex допускает завершающий '\n' ("03:00\n")
+                        pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+                      timezone: {type: string, minLength: 1}
+                  - description: "minutely/hourly - непрерывно, раз в N минут/часов"
+                    type: object
+                    additionalProperties: false
+                    required: [type, every]
+                    properties:
+                      type: {enum: [minutely, hourly]}
+                      every: {type: integer, minimum: 1}
+                      timezone: {type: string, minLength: 1}

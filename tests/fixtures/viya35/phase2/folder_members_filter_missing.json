@@ -1,0 +1,60 @@
+{
+  "body": {
+    "accept": "application/vnd.sas.content.folder.member",
+    "count": 0,
+    "items": [],
+    "limit": 100,
+    "links": [
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "GET",
+        "rel": "collection",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?filter=eq(name,'Client''s%20report%20__no_such__')&followReferences=false&recursive=false&start=0&limit=100",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?filter=eq(name,'Client''s%20report%20__no_such__')&followReferences=false&recursive=false&start=0&limit=100"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "POST",
+        "rel": "createMember",
+        "responseType": "application/vnd.sas.content.folder.member",
+        "type": "application/vnd.sas.content.folder.member",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      }
+    ],
+    "name": "members",
+    "start": 0,
+    "version": 2
+  },
+  "body_bytes": 1070,
+  "body_sha256": "96431f5d9e2a2144a25919280e283b24b15e6096c78ac019e7d2499e8a52392a",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/json; charset=utf-8",
+    "Date": "Sat, 21 Nov 2026 11:17:21 GMT",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=84",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?filter=eq%28name%2C%27Client%27%27s+report+__no_such__%27%29&limit=100"
+  },
+  "status": 200
+}

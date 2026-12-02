@@ -1,0 +1,22 @@
+{
+  "code": "%put probe;",
+  "createdBy": "admin_aml3",
+  "creationTimeStamp": "2026-11-21T09:21:24.676Z",
+  "id": "9c2e2fe3-f952-45cb-9a8b-e51971ce5500",
+  "modifiedBy": "admin_aml3",
+  "modifiedTimeStamp": "2026-11-21T09:21:24.676Z",
+  "name": "p1_8769af91",
+  "parameters": [],
+  "properties": [
+    {
+      "name": "managedBy",
+      "value": "amldeploy_probe"
+    },
+    {
+      "name": "jobKey",
+      "value": "PROBE/p1_8769af91"
+    }
+  ],
+  "type": "Compute",
+  "version": 2
+}

@@ -1,0 +1,127 @@
+{
+  "_source": "GET /jobExecution/jobRequests (+ GET каждого и его jobDefinitionUri) на стенде aml3, 2026-11-21; links убраны. Образцы CAS table state management (casManager).",
+  "jobRequests": [
+    {
+      "creationTimeStamp": "2025-01-10T10:49:46.989Z",
+      "modifiedTimeStamp": "2025-01-10T10:49:46.989Z",
+      "createdBy": "sas.casProxy",
+      "modifiedBy": "sas.casProxy",
+      "version": 3,
+      "id": "6df962fb-6b26-4f14-b46c-181ba8e62781",
+      "name": "Sample: Import cas-shared-default Public data",
+      "description": "Imports csv, sas7bdat, and excel files to sashdat files in cas-shared-default:Public",
+      "jobDefinitionUri": "/jobDefinitions/definitions/c124c346-e642-4fc0-a2c1-5fdcb194a0ac",
+      "arguments": {
+        "options": "{\"enabled\":true,\"type\":\"IMPORT\",\"settings\":{ \"varChars\":false, \"getNames\":true, \"allowTruncation\":true, \"charMultiplier\":2, \"stripBlanks\":false, \"guessRows\":200, \"encoding\":\"utf-8\", \"delimiter\":\",\",\"refresh\":true, \"refreshMode\":\"newer\", \"successJobId\":\"\" }, \"selectors\":[{\"serverName\":\"cas-shared-default\",\"inputCaslib\":\"Public\",\"outputCaslib\":\"Public\",\"filter\":\"or(endsWith(name,'.csv'), endsWith(name,'.CSV'),endsWith(name,'.sas7bdat'),endsWith(name,'.SAS7BDAT'),endsWith(name,'.xls'),endsWith(name,'.XLS'),endsWith(name,'.xlsx'),endsWith(name,'.XLSX'))\",\"settings\":{}}]}"
+      },
+      "properties": [
+        {
+          "name": "sampleJob",
+          "value": "true"
+        },
+        {
+          "name": "class",
+          "value": "admin"
+        }
+      ]
+    },
+    {
+      "creationTimeStamp": "2025-01-10T10:49:47.273Z",
+      "modifiedTimeStamp": "2025-01-10T10:49:47.273Z",
+      "createdBy": "sas.casProxy",
+      "modifiedBy": "sas.casProxy",
+      "version": 3,
+      "id": "09459f84-1feb-4e28-83ca-96be5c36452c",
+      "name": "Sample: Load cas-shared-default Public data",
+      "description": "Loads data in cas-shared-default:Public",
+      "jobDefinitionUri": "/jobDefinitions/definitions/7b11627f-f68d-4d72-bb10-c34a2aa5b470",
+      "arguments": {
+        "options": "{ \"enabled\":true, \"type\":\"LOAD\", \"settings\":{ \"refresh\":false, \"refreshMode\":\"newer\", \"refreshAccessThreshold\":0, \"varChars\":false, \"getNames\":true, \"allowTruncation\":true, \"charMultiplier\":2, \"stripBlanks\":false, \"guessRows\":200, \"scope\":\"global\", \"encoding\":\"utf-8\", \"delimiter\":\",\", \"successJobId\":\"\" }, \"selectors\":[ { \"outputCaslib\":\"Public\", \"inputCaslib\":\"Public\", \"filter\":\"or(endsWith(tableReference.sourceTableName,'.sashdat'), endsWith(tableReference.sourceTableName,'.SASHDAT'))\", \"serverName\":\"cas-shared-default\",\"settings\":{}}]}"
+      },
+      "properties": [
+        {
+          "name": "sampleJob",
+          "value": "true"
+        },
+        {
+          "name": "class",
+          "value": "admin"
+        }
+      ]
+    },
+    {
+      "creationTimeStamp": "2025-01-10T10:49:47.531Z",
+      "modifiedTimeStamp": "2025-01-10T10:49:47.532Z",
+      "createdBy": "sas.casProxy",
+      "modifiedBy": "sas.casProxy",
+      "version": 3,
+      "id": "35793268-d12c-4cd0-934e-77f0d3608757",
+      "name": "Sample: Unload cas-shared-default Public data",
+      "description": "Unloads infrequently accessed data in cas-shared-default:Public",
+      "jobDefinitionUri": "/jobDefinitions/definitions/2a18cdf4-6ef4-4d96-a7fa-b863a3e985be",
+      "arguments": {
+        "options": "{\"enabled\":true,\"type\":\"UNLOAD\",\"settings\":{ \"unloadAccessThreshold\": \"P7D\", \"successJobId\":\"\" },\"selectors\":[{\"serverName\":\"cas-shared-default\",\"inputCaslib\":\"Public\",\"filter\":\"\",\"settings\":{}}]}"
+      },
+      "properties": [
+        {
+          "name": "sampleJob",
+          "value": "true"
+        },
+        {
+          "name": "class",
+          "value": "admin"
+        }
+      ]
+    }
+  ],
+  "definitions": [
+    {
+      "id": "c124c346-e642-4fc0-a2c1-5fdcb194a0ac",
+      "name": "CAS Import Manager",
+      "type": "casManager",
+      "createdBy": "sas.casManagement",
+      "parameters": [
+        {
+          "version": 1,
+          "name": "options",
+          "defaultValue": "",
+          "type": "CHARACTER",
+          "label": "JSON inputs for this manager",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "7b11627f-f68d-4d72-bb10-c34a2aa5b470",
+      "name": "CAS Load Manager",
+      "type": "casManager",
+      "createdBy": "sas.casManagement",
+      "parameters": [
+        {
+          "version": 1,
+          "name": "options",
+          "defaultValue": "",
+          "type": "CHARACTER",
+          "label": "JSON inputs for this manager",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "2a18cdf4-6ef4-4d96-a7fa-b863a3e985be",
+      "name": "CAS Unload Manager",
+      "type": "casManager",
+      "createdBy": "sas.casManagement",
+      "parameters": [
+        {
+          "version": 1,
+          "name": "options",
+          "defaultValue": "",
+          "type": "CHARACTER",
+          "label": "JSON inputs for this manager",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "body": {
+    "links": [
+      {
+        "href": "/files/files",
+        "method": "HEAD",
+        "rel": "checkState",
+        "type": "application/json",
+        "uri": "/files/files"
+      },
+      {
+        "href": "/files/files",
+        "method": "POST",
+        "rel": "create",
+        "responseType": "application/vnd.sas.file",
+        "type": "*/*",
+        "uri": "/files/files"
+      },
+      {
+        "href": "/files/files",
+        "method": "GET",
+        "rel": "files",
+        "type": "application/vnd.sas.collection",
+        "uri": "/files/files"
+      },
+      {
+        "href": "/files/files",
+        "method": "POST",
+        "rel": "bulkFiles",
+        "responseType": "application/vnd.sas.collection",
+        "type": "application/vnd.sas.selection",
+        "uri": "/files/files"
+      }
+    ],
+    "version": 1
+  },
+  "body_bytes": 540,
+  "body_sha256": "3e78abe1d2bd63466f2529ddb0d65ff3c68f025453bbaf8963f314c5ae0d143b",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/json; charset=utf-8",
+    "Date": "Sat, 21 Nov 2026 11:17:23 GMT",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=77",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/files/"
+  },
+  "status": 200
+}

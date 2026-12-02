@@ -8,9 +8,10 @@ FORMAT_VERSION — ОДНО число, описывающее совмести�
 источник правды один.
 
 Правила:
-- при СБОРКЕ: jobs/config.yaml.version обязан быть равен FORMAT_VERSION (иначе build падает);
-- при РАЗВОРАЧИВАНИИ: FORMAT_VERSION из BUILD_INFO обязан быть равен FORMAT_VERSION инструмента
-  (иначе deploy отказывается, диск не трогается).
+- build пишет в BUILD_INFO текущую FORMAT_VERSION;
+- version jobs-конфига (при build и deploy) и FORMAT_VERSION из BUILD_INFO (при release) обязаны
+  входить в SUPPORTED_FORMAT_VERSIONS, иначе отказ с понятной ошибкой (диск не трогается).
+  Поддержка v2 нужна, чтобы switch/release на сборку, собранную инструментом до фазы 1, продолжали работать.
 Поднимать при любом несовместимом изменении формата архива ИЛИ формата config.yaml/схемы.
 
 TOOL_VERSION — semver самого инструмента (из пакета), информационный: пишется в BUILD_INFO
@@ -20,8 +21,12 @@ TOOL_VERSION — semver самого инструмента (из пакета),
 - 1: env/ + jobs/ (исходная версия)
 - 2: env/ + jobs/ (api-service/ из состава сборки позже убран; номер формата не менялся,
      чтобы не ломать совместимость уже собранных архивов и jobs/config.yaml)
+- 3: проектный конфиг deploy.yaml (<top>/deploy.yaml, необязателен), каталоги сборки из
+     content_dirs; схема jobs-конфига совпадает с v2. Для version 3 расписание без timezone
+     требует default_timezone в deploy.yaml (для version 2 — legacy-дефолт из legacy.py).
 """
 from amldeploy import __version__
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
+SUPPORTED_FORMAT_VERSIONS = (2, 3)
 TOOL_VERSION = __version__

@@ -3,12 +3,13 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "amldeploy"
+name = "viya-deploy"
 version = "0.1.1"
-description = "Единый инструмент сборки и разворачивания SAS AML custom_config (env/jobs) + деплой job'ов/расписаний в SAS Viya 3.5"
+description = "Сборка и разворачивание контента SAS Viya из git: архив сборки, установка на сервер, деплой job'ов и расписаний"
 requires-python = ">=3.8"
 # Точные пины рантайма — в requirements.txt (устанавливаются на сервере офлайн из wheels/).
 # Здесь только имена: пакет должен ставиться и на dev (3.9+), и на сервере (3.8).
+# Дистрибутив — viya-deploy; импортируемый пакет остаётся amldeploy (решение фазы 1, см. docs/architecture.md).
 dependencies = [
     "requests",
     "PyYAML",
@@ -16,17 +17,18 @@ dependencies = [
 ]
 
 [project.scripts]
-aml-deploy = "amldeploy.cli:main"
+viya-deploy = "amldeploy.cli:main"
+aml-deploy = "amldeploy.cli:main"   # имя v2, оставлено для совместимости
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+amldeploy = ["schemas/*.yaml", "templates/*.casl"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
 markers = [
-    "api: интеграционные тесты против реального SAS Viya (нужен deploy/tests/params.local.env; авто-skip без него)",
-]
-filterwarnings = [
-    "ignore::urllib3.exceptions.InsecureRequestWarning",
+    "api: интеграционные тесты против реального SAS Viya (нужен tests/viya-deploy.local.env или legacy tests/aml-deploy.local.env; авто-skip без него)",
 ]

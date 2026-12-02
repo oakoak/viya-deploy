@@ -1,20 +1,19 @@
 """
 Интеграционные тесты против реального SAS Viya (маркер api). Запускаются только при наличии
-deploy/tests/aml-deploy.local.env (иначе skip). Все объекты создаются в scratch-папке и подчищаются
+tests/viya-deploy.local.env или legacy tests/aml-deploy.local.env (выбор — в conftest.py; иначе skip). Все объекты создаются в scratch-папке и подчищаются
 фикстурой scratch (см. conftest.py).
 """
-import os
 
 import pytest
 
+from amldeploy.project_config import package_schema_path
 from amldeploy.settings import resolve_settings
 from amldeploy.viya import deploy as viya_deploy
 from amldeploy.viya import folders, job_definitions, job_requests, scheduler
 
 pytestmark = pytest.mark.api
 
-SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "..", "jobs", "config.schema.yaml")
-LOCAL_ENV = os.path.join(os.path.dirname(__file__), "..", "aml-deploy.local.env")
+SCHEMA_PATH = package_schema_path()
 
 
 def _silent(*_a, **_k):
@@ -53,7 +52,7 @@ def test_schedule_create_match_remove(scratch):
     key = job_requests.build_job_key(scratch["module"], "S1")
     req, _ = job_requests.ensure(c, "S1", res["job_definition_uri"], key, log=_silent)
 
-    sched_cfg = {"type": "daily", "every": 1, "at": "03:00"}
+    sched_cfg = {"type": "daily", "every": 1, "at": "03:00", "timezone": "UTC"}
     scheduler.ensure(c, "S1", req["id"], sched_cfg, scheduler.find_all(c), log=_silent)
     found = scheduler.find_for_job_request(c, req["id"])
     assert found is not None
@@ -63,10 +62,10 @@ def test_schedule_create_match_remove(scratch):
     assert scheduler.find_for_job_request(c, req["id"]) is None
 
 
-def test_end_to_end_deploy_idempotent(scratch, tmp_path):
+def test_end_to_end_deploy_idempotent(scratch, tmp_path, local_env_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text(
-        "version: 1\n"
+        "version: 2\n"
         f"root_folder_path: {scratch['root_path']}\n"
         "modules:\n"
         f"  - folder_name: {scratch['module']}\n"
@@ -79,7 +78,7 @@ def test_end_to_end_deploy_idempotent(scratch, tmp_path):
         '          at: "02:00"\n',
         encoding="utf-8",
     )
-    settings = resolve_settings(custom_config_root=str(tmp_path), env_file=LOCAL_ENV)
+    settings = resolve_settings(custom_config_root=str(tmp_path), env_file=local_env_path)
 
     report = viya_deploy.run(settings, config_path=str(cfg), schema_path=SCHEMA_PATH,
                              report_prefix=str(tmp_path / "rep"), log=_silent)

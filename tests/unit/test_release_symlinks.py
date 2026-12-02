@@ -19,22 +19,27 @@ def _make_build(root, name, files):
     return build_dir
 
 
-def test_switch_creates_atomic_symlinks(tmp_path):
+def test_switch_creates_current_symlink(tmp_path):
     root = str(tmp_path / "custom_config")
     _make_build(root, "b1", {"env/a.sas": "x", "jobs/config.yaml": "version: 1"})
     s = resolve_settings(custom_config_root=root)
 
     release.switch_to_build(s, "b1", log=lambda *_: None)
 
-    env_link = os.path.join(root, "env")
-    jobs_link = os.path.join(root, "jobs")
-    assert os.path.islink(env_link)
-    assert os.readlink(env_link) == os.path.join("build", "b1", "env")
-    assert os.path.islink(jobs_link)
-    # разрешается через симлинк до реального файла
-    assert os.path.isfile(os.path.join(root, "env", "a.sas"))
-    # BUILD_INFO (файл, не каталог) не должен получить симлинк
-    assert not os.path.exists(os.path.join(root, "BUILD_INFO"))
+    # один симлинк current -> build/b1 (относительный target)
+    current = os.path.join(root, "current")
+    assert os.path.islink(current)
+    assert os.readlink(current) == os.path.join("build", "b1")
+    # пути settings разрешаются через current до реальных файлов сборки
+    assert s.env_path == os.path.join(current, "env")
+    assert os.path.isfile(os.path.join(s.env_path, "a.sas"))
+    assert os.path.isfile(os.path.join(s.jobs_path, "config.yaml"))
+    # старой модели (отдельные симлинки env/jobs в корне) больше нет
+    assert not os.path.lexists(os.path.join(root, "env"))
+    assert not os.path.lexists(os.path.join(root, "jobs"))
+    assert not os.path.lexists(os.path.join(root, "BUILD_INFO"))
+    # временная ссылка атомарной замены не остаётся
+    assert not os.path.lexists(os.path.join(root, ".current.new"))
     # маркер текущей сборки
     with open(os.path.join(root, "build", ".current")) as f:
         assert f.read().strip() == "b1"
@@ -47,11 +52,15 @@ def test_switch_flips_between_builds(tmp_path):
     s = resolve_settings(custom_config_root=root)
 
     release.switch_to_build(s, "b1", log=lambda *_: None)
-    assert open(os.path.join(root, "env", "a.sas")).read() == "one"
+    with open(os.path.join(s.env_path, "a.sas")) as f:
+        assert f.read() == "one"
 
     release.switch_to_build(s, "b2", log=lambda *_: None)
-    assert os.readlink(os.path.join(root, "env")) == os.path.join("build", "b2", "env")
-    assert open(os.path.join(root, "env", "a.sas")).read() == "two"
+    assert os.readlink(os.path.join(root, "current")) == os.path.join("build", "b2")
+    with open(os.path.join(s.env_path, "a.sas")) as f:
+        assert f.read() == "two"
+    with open(os.path.join(s.jobs_path, "x")) as f:
+        assert f.read() == "2"
 
 
 def test_switch_missing_build_raises(tmp_path):
@@ -91,5 +100,7 @@ def test_deploy_archive_end_to_end(tmp_path):
 
     assert name == "rel1"
     assert os.path.isdir(os.path.join(root, "build", "rel1"))
-    assert os.readlink(os.path.join(root, "env")) == os.path.join("build", "rel1", "env")
-    assert open(os.path.join(root, "env", "a.sas")).read() == "hello"
+    assert os.readlink(os.path.join(root, "current")) == os.path.join("build", "rel1")
+    with open(os.path.join(s.env_path, "a.sas")) as f:
+        assert f.read() == "hello"
+    assert not os.path.lexists(os.path.join(root, "env"))

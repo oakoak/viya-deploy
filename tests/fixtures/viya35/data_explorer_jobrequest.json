@@ -1,0 +1,187 @@
+{
+  "@class": "com.sas.jobexecution.representations.JobRequest",
+  "creationTimeStamp": {
+    "@class": "java.util.Date",
+    "value": "2026-11-21T08:08:14.376Z"
+  },
+  "modifiedTimeStamp": {
+    "@class": "java.util.Date",
+    "value": "2026-11-21T08:08:14.376Z"
+  },
+  "createdBy": "admin_aml3",
+  "modifiedBy": "admin_aml3",
+  "version": 3,
+  "id": "6889a604-0a74-4094-af21-ca2576e1e369",
+  "name": "AML_CORE_INTEGRATION_Job_20261161187",
+  "description": "",
+  "jobDefinitionUri": null,
+  "jobDefinition": {
+    "@class": "com.sas.jobs.representations.JobDefinition",
+    "creationTimeStamp": null,
+    "modifiedTimeStamp": {
+      "@class": "java.util.Date",
+      "value": "2026-11-21T08:08:14.305Z"
+    },
+    "createdBy": null,
+    "modifiedBy": null,
+    "version": 2,
+    "id": null,
+    "name": null,
+    "description": null,
+    "type": "EXPLORER-PROXY",
+    "parameters": [],
+    "code": "null",
+    "links": null,
+    "properties": []
+  },
+  "arguments": {
+    "%VAR-sourceTableSourceName": "AML_CORE_INTEGRATION",
+    "session.name": "dataExplorerImport",
+    "%VAR-destinationTable": "AML_CORE_INTEGRATION",
+    "%VAR-replace": "1",
+    "%VAR-encodedDestinationCasLib": "Public",
+    "serverId": "cas-aml3-default",
+    "%VAR-sourceTableUri": "/dataTables/dataSources/cas~fs~cas-aml3-default~fs~ORA_CORE/tables/AML_CORE_INTEGRATION",
+    "%VAR-sourceTableLoaded": "0",
+    "%VAR-promote": "1",
+    "%VAR-destinationCasLib": "Public",
+    "%VAR-encodedSourceCasLib": "ORA_CORE",
+    "%VAR-encodedSourceTableSourceName": "AML_CORE_INTEGRATION",
+    "jobType": "IMPORT_ORACLE",
+    "%VAR-destinationSourceUri": "/dataSources/providers/cas/sources/cas-aml3-default~fs~Public",
+    "data_explorer_submission_id": "0f60db33-e2f8-47f7-b961-a84ec561da5c",
+    "%VAR-destinationTableUri": "/dataTables/dataSources/cas~fs~cas-aml3-default~fs~Public/tables/AML_CORE_INTEGRATION",
+    "jobDefUri": "/jobDefinitions/definitions/52fa1cae-f91c-4341-86c8-53c9ead7d76d",
+    "%VAR-encodedDestinationTable": "AML_CORE_INTEGRATION",
+    "jobDefType": "casl",
+    "%VAR-saveType": "sashdat",
+    "%VAR-encodedSourceTable": "AML_CORE_INTEGRATION",
+    "%VAR-sourceCasLib": "ORA_CORE",
+    "%VAR-sourceTable": "AML_CORE_INTEGRATION",
+    "%VAR-replication": "1",
+    "%VAR-sourceSourceUri": "/dataSources/providers/cas/sources/cas-aml3-default~fs~ORA_CORE",
+    "%VAR-persist": "1"
+  },
+  "properties": [
+    {
+      "name": "data_explorer_job_classification_tag",
+      "value": "DATA_EXPLORER"
+    },
+    {
+      "name": "data_explorer_submission_id",
+      "value": "0f60db33-e2f8-47f7-b961-a84ec561da5c"
+    }
+  ],
+  "createdByApplication": "dataMovement",
+  "links": [
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "GET",
+      "rel": "self",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "type": "application/vnd.sas.job.execution.job.request",
+      "responseType": null,
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "GET",
+      "rel": "alternate",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "type": "application/vnd.sas.summary",
+      "responseType": null,
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "GET",
+      "rel": "export",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "type": "application/vnd.sas.transfer.object",
+      "responseType": null,
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "DELETE",
+      "rel": "delete",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "type": null,
+      "responseType": null,
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "PUT",
+      "rel": "update",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "type": "application/vnd.sas.job.execution.job.request",
+      "responseType": null,
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "PUT",
+      "rel": "import",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369",
+      "type": "application/vnd.sas.transfer.object",
+      "responseType": "application/vnd.sas.summary",
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "GET",
+      "rel": "up",
+      "href": "/jobExecution/jobRequests",
+      "uri": "/jobExecution/jobRequests",
+      "type": "application/vnd.sas.collection",
+      "responseType": null,
+      "itemType": "application/vnd.sas.job.execution.job.request",
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "GET",
+      "rel": "jobs",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369/jobs",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369/jobs",
+      "type": "application/vnd.sas.collection",
+      "responseType": null,
+      "itemType": "application/vnd.sas.job.execution.job",
+      "responseItemType": null,
+      "title": null
+    },
+    {
+      "@class": "com.sas.commons.rest.representations.Link",
+      "method": "POST",
+      "rel": "submitJob",
+      "href": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369/jobs",
+      "uri": "/jobExecution/jobRequests/6889a604-0a74-4094-af21-ca2576e1e369/jobs",
+      "type": null,
+      "responseType": "application/vnd.sas.job.execution.job",
+      "itemType": null,
+      "responseItemType": null,
+      "title": null
+    }
+  ],
+  "expiresAfter": null
+}

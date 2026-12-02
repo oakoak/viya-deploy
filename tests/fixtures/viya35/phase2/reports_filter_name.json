@@ -1,0 +1,93 @@
+{
+  "body": {
+    "accept": "application/vnd.sas.summary",
+    "count": 1,
+    "items": [
+      {
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-12-10T12:02:26.987Z",
+        "iconUri": "/reports/icons/report.gif",
+        "id": "4388d099-cbda-4c2a-842a-158056aa738c",
+        "links": [
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.report",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "GET",
+            "rel": "alternate",
+            "type": "application/vnd.sas.summary",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-12-10T12:02:27.666Z",
+        "name": "Отчет тест витрины",
+        "type": "report",
+        "version": 1
+      }
+    ],
+    "limit": 100,
+    "links": [
+      {
+        "href": "/reports/reports",
+        "method": "GET",
+        "rel": "collection",
+        "type": "application/vnd.sas.collection",
+        "uri": "/reports/reports"
+      },
+      {
+        "href": "/reports/reports?filter=eq(name,'%D0%9E%D1%82%D1%87%D0%B5%D1%82%20%D1%82%D0%B5%D1%81%D1%82%20%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B')&sortBy=name&start=0&limit=100",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.collection",
+        "uri": "/reports/reports?filter=eq(name,'%D0%9E%D1%82%D1%87%D0%B5%D1%82%20%D1%82%D0%B5%D1%81%D1%82%20%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B')&sortBy=name&start=0&limit=100"
+      },
+      {
+        "href": "/reports/reports",
+        "method": "POST",
+        "rel": "createReport",
+        "responseType": "application/vnd.sas.report",
+        "type": "application/vnd.sas.report",
+        "uri": "/reports/reports"
+      }
+    ],
+    "name": "reports",
+    "start": 0,
+    "version": 2
+  },
+  "body_bytes": 1700,
+  "body_sha256": "2c5be7deedaccf08b62271470eb46f4ce8e2d433c3896c97fe5cb810dc05d267",
+  "headers": {
+    "Cache-Control": "no-cache",
+    "Connection": "Keep-Alive",
+    "Content-Item-Type": "application/vnd.sas.summary+json;version=2",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/vnd.sas.collection+json;version=2",
+    "Date": "Sat, 21 Nov 2026 11:17:20 GMT",
+    "Keep-Alive": "timeout=5, max=85",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/reports/reports?filter=eq%28name%2C%27%D0%9E%D1%82%D1%87%D0%B5%D1%82+%D1%82%D0%B5%D1%81%D1%82+%D0%B2%D0%B8%D1%82%D1%80%D0%B8%D0%BD%D1%8B%27%29&limit=100"
+  },
+  "status": 200
+}

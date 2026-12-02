@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Однократная установка инструмента aml-deploy на машине (сервер или dev).
+# Однократная установка инструмента viya-deploy на машине (сервер или dev).
 # Создаёт venv в <tool>/venv, ставит рантайм-зависимости (офлайн из wheels/ если он есть,
-# иначе online), и запоминает корень custom_config в bin/aml-deploy.config.
+# иначе online), и запоминает корень custom_config в bin/viya-deploy.config.
+# Старый bin/aml-deploy.config (bootstrap v2) не удаляется: лаунчеры читают его, только если
+# bin/viya-deploy.config нет, а при откате на инструмент v2 он снова нужен.
 #
 # Usage: bin/bootstrap.sh <custom_config_root>
-#   <custom_config_root>  каталог custom_config на сервере (aml-deploy.env, build/, симлинк current),
-#                         напр. /opt/sas/aml3/custom_config.
-#                         Спецзначение '-'  => dev-режим: config не пишется (доступна `build`,
-#                         деплой требует явного --custom-config-root/--env-file).
+#   <custom_config_root>  каталог custom_config на сервере (env-файл, logs/, build/, симлинк current),
+#                         напр. /opt/viya-deploy/custom_config.
+#                         Спецзначение '-'  => dev-режим: config не пишется, а имеющиеся
+#                         bin/*.config удаляются (доступна `build`, деплой требует явного
+#                         --root/--env-file).
 #
 # Офлайн-сервер (нет доступа в PyPI): заранее наполните <tool>/wheels/ (см. requirements.txt,
 # команда `pip download ...`), тогда установка пойдёт без сети.
@@ -25,6 +28,7 @@ if [ "$#" -lt 1 ]; then
 fi
 CUSTOM_CONFIG_ROOT="$1"
 
+# Сервер работает на Python 3.8 (cp38 wheels в wheels/), поэтому сначала ищем python3.8 явно.
 PY=""
 for cand in python3.8 python3 python; do
   if command -v "$cand" >/dev/null 2>&1; then PY="$cand"; break; fi
@@ -50,11 +54,12 @@ else
   "$VPY" -m pip install -r "$REQ"
 fi
 
-CONFIG_FILE="$BIN_DIR/aml-deploy.config"
+CONFIG_FILE="$BIN_DIR/viya-deploy.config"
+LEGACY_CONFIG_FILE="$BIN_DIR/aml-deploy.config"
 
 if [ "$CUSTOM_CONFIG_ROOT" = "-" ]; then
-  rm -f "$CONFIG_FILE"
-  echo "bootstrap: dev-режим — $CONFIG_FILE не создан (для деплоя укажите корень явно)"
+  rm -f "$CONFIG_FILE" "$LEGACY_CONFIG_FILE"
+  echo "bootstrap: dev-режим — $CONFIG_FILE не создан (для деплоя укажите --root явно)"
 else
   [ -d "$CUSTOM_CONFIG_ROOT" ] || { echo "bootstrap: каталог не найден: $CUSTOM_CONFIG_ROOT" >&2; exit 1; }
   CUSTOM_CONFIG_ROOT="$(cd "$CUSTOM_CONFIG_ROOT" && pwd)"
@@ -65,4 +70,6 @@ fi
 
 echo "bootstrap: smoke-тест запуска..."
 PYTHONPATH="$TOOL_DIR/src" "$VPY" -m amldeploy --help >/dev/null
-echo "bootstrap: OK. Дальше: $BIN_DIR/aml-deploy <команда>  (list | switch | release | deploy | build)"
+chmod +x "$BIN_DIR/viya-deploy" "$BIN_DIR/aml-deploy" 2>/dev/null || true
+echo "bootstrap: OK. Дальше: $BIN_DIR/viya-deploy <команда>  (list | switch | release | deploy | build)"
+echo "           (bin/aml-deploy — то же самое под старым именем)"

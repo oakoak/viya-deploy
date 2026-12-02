@@ -1,0 +1,62 @@
+{
+  "code": "session server;\nprint \"probe ok\";\n",
+  "createdBy": "admin_aml3",
+  "creationTimeStamp": "2026-11-21T09:21:26.252Z",
+  "id": "f7f3f2fb-8444-45b8-94ce-49cb86bd93d9",
+  "modifiedBy": "admin_aml3",
+  "modifiedTimeStamp": "2026-11-21T09:21:26.252Z",
+  "name": "p2_8769af91",
+  "parameters": [
+    {
+      "defaultValue": "cas-aml3-default",
+      "label": "serverId",
+      "name": "serverId",
+      "required": false,
+      "type": "CHARACTER",
+      "version": 1
+    },
+    {
+      "defaultValue": "ORA_CORE",
+      "label": "%VAR-sourceCasLib",
+      "name": "%VAR-sourceCasLib",
+      "required": false,
+      "type": "CHARACTER",
+      "version": 1
+    },
+    {
+      "defaultValue": "FSC_TRANSACTION_STATUS_DIM",
+      "label": "%VAR-sourceTable",
+      "name": "%VAR-sourceTable",
+      "required": false,
+      "type": "CHARACTER",
+      "version": 1
+    },
+    {
+      "defaultValue": "Public",
+      "label": "%VAR-destinationCasLib",
+      "name": "%VAR-destinationCasLib",
+      "required": false,
+      "type": "CHARACTER",
+      "version": 1
+    },
+    {
+      "defaultValue": "ZZ_P2_8769AF91",
+      "label": "%VAR-destinationTable",
+      "name": "%VAR-destinationTable",
+      "required": false,
+      "type": "CHARACTER",
+      "version": 1
+    },
+    {
+      "defaultValue": "1",
+      "label": "%VAR-persist",
+      "name": "%VAR-persist",
+      "required": false,
+      "type": "NUMERIC",
+      "version": 1
+    }
+  ],
+  "properties": [],
+  "type": "casl",
+  "version": 2
+}

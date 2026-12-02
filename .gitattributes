@@ -1,0 +1,17 @@
+* text=auto
+*.sh text eol=lf
+bin/* text eol=lf
+
+# Не попадают в `git archive` (поставка инструмента на сервер — см. README, «Выгрузка из git»)
+.gitattributes export-ignore
+.gitignore export-ignore
+.starter export-ignore
+AGENTS.md export-ignore
+CLAUDE.md export-ignore
+REVIEW.md export-ignore
+docs/ export-ignore
+examples/ export-ignore
+plans/ export-ignore
+retrospectives/ export-ignore
+tests/ export-ignore
+requirements-dev.txt export-ignore

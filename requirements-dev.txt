@@ -1,8 +1,9 @@
-# Инструменты для запуска тестов на машине РАЗРАБОТЧИКА (любой современный Python, 3.9+).
-# На сервере не нужны. Порядок установки на dev:
-#   pip install -e deploy                 # сам пакет + рантайм-зависимости (requests/PyYAML/jsonschema)
-#   pip install -r deploy/requirements-dev.txt
-# Затем:  cd deploy && pytest             # юнит-тесты; API-тесты идут только при наличии tests/params.local.env
+# Инструменты для запуска тестов на машине РАЗРАБОТЧИКА (любой современный Python, 3.9+; unit-тесты
+# также проходят на 3.8, как на сервере). На сервере не нужны. Из корня репозитория:
+#   pip install -e .                      # сам пакет + рантайм-зависимости (requests/PyYAML/jsonschema)
+#   pip install -r requirements-dev.txt
+# Затем:  pytest                          # юнит-тесты; API-тесты идут только при наличии
+#                                         # tests/viya-deploy.local.env (или legacy tests/aml-deploy.local.env)
 
 pytest==9.0.3
 requests-mock==1.12.1

@@ -1,0 +1,152 @@
+{
+  "links": [
+    {
+      "method": "GET",
+      "rel": "up",
+      "href": "/casManagement/",
+      "uri": "/casManagement/",
+      "type": "application/vnd.sas.api"
+    },
+    {
+      "method": "GET",
+      "rel": "self",
+      "href": "/casManagement/servers?excludeItemLinks=false&start=0&limit=10",
+      "uri": "/casManagement/servers?excludeItemLinks=false&start=0&limit=10",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.server"
+    },
+    {
+      "method": "GET",
+      "rel": "collection",
+      "href": "/casManagement/servers",
+      "uri": "/casManagement/servers",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.server"
+    }
+  ],
+  "name": "servers",
+  "accept": "application/vnd.sas.cas.server",
+  "start": 0,
+  "count": 1,
+  "items": [
+    {
+      "version": 2,
+      "name": "cas-aml3-default",
+      "description": "controller",
+      "host": "cas-controller.example.local",
+      "port": 5573,
+      "restPort": 8780,
+      "restProtocol": "https",
+      "links": [
+        {
+          "method": "GET",
+          "rel": "up",
+          "href": "/casManagement/servers",
+          "uri": "/casManagement/servers",
+          "type": "application/vnd.sas.collection",
+          "itemType": "application/vnd.sas.cas.server"
+        },
+        {
+          "method": "GET",
+          "rel": "self",
+          "href": "/casManagement/servers/cas-aml3-default",
+          "uri": "/casManagement/servers/cas-aml3-default",
+          "type": "application/vnd.sas.cas.server"
+        },
+        {
+          "method": "GET",
+          "rel": "connection",
+          "href": "/casManagement/servers/cas-aml3-default/connection",
+          "uri": "/casManagement/servers/cas-aml3-default/connection",
+          "type": "application/vnd.sas.cas.server.connection"
+        },
+        {
+          "method": "GET",
+          "rel": "state",
+          "href": "/casManagement/servers/cas-aml3-default/state",
+          "uri": "/casManagement/servers/cas-aml3-default/state",
+          "type": "text/plain"
+        },
+        {
+          "method": "PUT",
+          "rel": "updateState",
+          "href": "/casManagement/servers/cas-aml3-default/state",
+          "uri": "/casManagement/servers/cas-aml3-default/state",
+          "type": "text/plain"
+        },
+        {
+          "method": "GET",
+          "rel": "nodes",
+          "href": "/casManagement/servers/cas-aml3-default/nodes",
+          "uri": "/casManagement/servers/cas-aml3-default/nodes",
+          "type": "application/vnd.sas.collection",
+          "itemType": "application/vnd.sas.cas.server.node"
+        },
+        {
+          "method": "GET",
+          "rel": "metrics",
+          "href": "/casManagement/servers/cas-aml3-default/metrics",
+          "uri": "/casManagement/servers/cas-aml3-default/metrics",
+          "type": "application/vnd.sas.cas.server.metrics"
+        },
+        {
+          "method": "GET",
+          "rel": "sessions",
+          "href": "/casManagement/servers/cas-aml3-default/sessions",
+          "uri": "/casManagement/servers/cas-aml3-default/sessions",
+          "type": "application/vnd.sas.collection",
+          "itemType": "application/vnd.sas.cas.session.summary"
+        },
+        {
+          "method": "POST",
+          "rel": "createSession",
+          "href": "/casManagement/servers/cas-aml3-default/sessions",
+          "uri": "/casManagement/servers/cas-aml3-default/sessions",
+          "type": "application/vnd.sas.cas.session",
+          "responseType": "application/vnd.sas.cas.session"
+        },
+        {
+          "method": "GET",
+          "rel": "caslibs",
+          "href": "/casManagement/servers/cas-aml3-default/caslibs",
+          "uri": "/casManagement/servers/cas-aml3-default/caslibs",
+          "type": "application/vnd.sas.collection",
+          "itemType": "application/vnd.sas.cas.caslib"
+        },
+        {
+          "method": "GET",
+          "rel": "stopLists",
+          "href": "/casManagement/servers/cas-aml3-default/stopLists",
+          "uri": "/casManagement/servers/cas-aml3-default/stopLists",
+          "type": "application/vnd.sas.collection",
+          "itemType": "application/vnd.sas.cas.server.stop.list"
+        },
+        {
+          "method": "GET",
+          "rel": "casProxy",
+          "href": "/casProxy/servers/cas-aml3-default/cas",
+          "uri": "/casProxy/servers/cas-aml3-default/cas",
+          "type": "application/json"
+        },
+        {
+          "method": "GET",
+          "rel": "dataSource",
+          "href": "/dataSources/providers/cas/sources/cas-aml3-default",
+          "uri": "/dataSources/providers/cas/sources/cas-aml3-default",
+          "type": "application/vnd.sas.data.source"
+        }
+      ],
+      "tags": [
+        "controller",
+        "primary",
+        "restProtocol=https",
+        "appServerEnabled=true",
+        "rootLibPath=/opt/sas/aml3/config/data/cas/default",
+        "ssl",
+        "tenant=aml3"
+      ]
+    }
+  ],
+  "limit": 10,
+  "version": 2
+}

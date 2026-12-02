@@ -1,0 +1,1132 @@
+{
+  "body": {
+    "accept": "application/vnd.sas.content.folder.member",
+    "count": 10,
+    "items": [
+      {
+        "added": "2025-02-05T08:41:41.229Z",
+        "contentType": "folder",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-02-05T08:41:41.220Z",
+        "id": "1728392b-e5a0-446c-83f7-40903c834b92",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2"
+          },
+          {
+            "href": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2"
+          },
+          {
+            "href": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/1728392b-e5a0-446c-83f7-40903c834b92"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          },
+          {
+            "href": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2/members",
+            "method": "POST",
+            "rel": "addMember",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2/members"
+          },
+          {
+            "href": "/folders/commons/validations/folders/28574e1b-6536-4530-943c-4e77d8dd02a2/members/@new/name?value={newname}&type=folder",
+            "method": "PUT",
+            "rel": "validateNewMemberName",
+            "uri": "/folders/commons/validations/folders/28574e1b-6536-4530-943c-4e77d8dd02a2/members/@new/name?value={newname}&type=folder"
+          },
+          {
+            "href": "/folders/folders?parentFolderUri=/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2",
+            "method": "POST",
+            "rel": "createChild",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders?parentFolderUri=/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-02-05T08:41:41.220Z",
+        "name": "Application Data",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/folders/folders/28574e1b-6536-4530-943c-4e77d8dd02a2",
+        "version": 2
+      },
+      {
+        "added": "2025-01-29T08:01:41.732Z",
+        "contentType": "folder",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-01-29T08:01:41.727Z",
+        "description": "My Snippets",
+        "id": "a4e94085-5b80-4d09-b89f-286b8cef96b3",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323"
+          },
+          {
+            "href": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323"
+          },
+          {
+            "href": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a4e94085-5b80-4d09-b89f-286b8cef96b3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          },
+          {
+            "href": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323/members",
+            "method": "POST",
+            "rel": "addMember",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323/members"
+          },
+          {
+            "href": "/folders/commons/validations/folders/1aa8717f-2408-455d-87ba-b551dfa9e323/members/@new/name?value={newname}&type=folder",
+            "method": "PUT",
+            "rel": "validateNewMemberName",
+            "uri": "/folders/commons/validations/folders/1aa8717f-2408-455d-87ba-b551dfa9e323/members/@new/name?value={newname}&type=folder"
+          },
+          {
+            "href": "/folders/folders?parentFolderUri=/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323",
+            "method": "POST",
+            "rel": "createChild",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders?parentFolderUri=/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-01-29T08:01:41.727Z",
+        "name": "My Snippets",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/folders/folders/1aa8717f-2408-455d-87ba-b551dfa9e323",
+        "version": 2
+      },
+      {
+        "added": "2025-10-17T00:25:00.307Z",
+        "contentType": "folder",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-10-17T00:25:00.286Z",
+        "description": "My Tasks",
+        "id": "40b49fb9-85ac-4e12-b0ef-3aa018b5f97f",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73"
+          },
+          {
+            "href": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73"
+          },
+          {
+            "href": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/40b49fb9-85ac-4e12-b0ef-3aa018b5f97f"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          },
+          {
+            "href": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73/members",
+            "method": "POST",
+            "rel": "addMember",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73/members"
+          },
+          {
+            "href": "/folders/commons/validations/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73/members/@new/name?value={newname}&type=folder",
+            "method": "PUT",
+            "rel": "validateNewMemberName",
+            "uri": "/folders/commons/validations/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73/members/@new/name?value={newname}&type=folder"
+          },
+          {
+            "href": "/folders/folders?parentFolderUri=/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73",
+            "method": "POST",
+            "rel": "createChild",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders?parentFolderUri=/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-10-17T00:25:00.286Z",
+        "name": "My Tasks",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/folders/folders/9256cdd2-22b2-4c1f-b18a-4a1038943d73",
+        "version": 2
+      },
+      {
+        "added": "2025-01-29T10:23:53.151Z",
+        "contentType": "folder",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-01-29T10:23:53.146Z",
+        "id": "4592b667-370a-4b4d-ba97-254a98dd6a55",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f"
+          },
+          {
+            "href": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f"
+          },
+          {
+            "href": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/4592b667-370a-4b4d-ba97-254a98dd6a55"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          },
+          {
+            "href": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f/members",
+            "method": "POST",
+            "rel": "addMember",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f/members"
+          },
+          {
+            "href": "/folders/commons/validations/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f/members/@new/name?value={newname}&type=folder",
+            "method": "PUT",
+            "rel": "validateNewMemberName",
+            "uri": "/folders/commons/validations/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f/members/@new/name?value={newname}&type=folder"
+          },
+          {
+            "href": "/folders/folders?parentFolderUri=/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f",
+            "method": "POST",
+            "rel": "createChild",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders?parentFolderUri=/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-01-29T10:23:53.146Z",
+        "name": "SAS Videos",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/folders/folders/941d2d3f-34ae-4d03-8614-7436b7d8343f",
+        "version": 2
+      },
+      {
+        "added": "2025-04-28T09:13:15.600Z",
+        "contentType": "file",
+        "creationTimeStamp": "2025-04-28T09:13:15.555Z",
+        "id": "a8e45983-eca5-46bd-ace0-d379cc921f6a",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc"
+          },
+          {
+            "href": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc"
+          },
+          {
+            "href": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/a8e45983-eca5-46bd-ace0-d379cc921f6a"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedTimeStamp": "2025-04-28T09:13:15.555Z",
+        "name": "test2",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "typeDefName": "file_jobForm",
+        "uri": "/files/files/25ab079f-4fff-4d2e-8381-5d412e7f11fc",
+        "version": 2
+      },
+      {
+        "added": "2025-04-28T09:28:59.786Z",
+        "contentType": "jobDefinition",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-04-28T09:28:58.936Z",
+        "description": "",
+        "id": "c5655c98-820b-486a-a09b-535e634596b9",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1"
+          },
+          {
+            "href": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1"
+          },
+          {
+            "href": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/c5655c98-820b-486a-a09b-535e634596b9"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-04-28T09:44:25.615Z",
+        "name": "test_job_2",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/jobDefinitions/definitions/b6e3f8e9-0128-4ed0-9eff-a32e94b1a8a1",
+        "version": 2
+      },
+      {
+        "added": "2025-04-28T09:14:23.679Z",
+        "contentType": "jobDefinition",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-04-28T09:14:23.504Z",
+        "description": "",
+        "id": "913eb5e8-f8c4-4883-a930-28abfcadd2ce",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1"
+          },
+          {
+            "href": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1"
+          },
+          {
+            "href": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/913eb5e8-f8c4-4883-a930-28abfcadd2ce"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-04-28T09:23:02.510Z",
+        "name": "test_job_scen_1",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/jobDefinitions/definitions/d2bb56bd-b290-437a-be9b-7bb345a560f1",
+        "version": 2
+      },
+      {
+        "added": "2025-04-28T09:13:39.755Z",
+        "contentType": "file",
+        "creationTimeStamp": "2025-04-28T09:13:39.736Z",
+        "id": "326c33d5-f371-4319-aa9f-262bef8aee50",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8"
+          },
+          {
+            "href": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8"
+          },
+          {
+            "href": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/326c33d5-f371-4319-aa9f-262bef8aee50"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedTimeStamp": "2025-04-28T09:13:39.736Z",
+        "name": "test_promt",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "typeDefName": "file_jobPrompts",
+        "uri": "/files/files/54d0b3a7-d05b-4f15-8b5e-4355240b7cc8",
+        "version": 2
+      },
+      {
+        "added": "2025-04-18T04:33:38.572Z",
+        "contentType": "file",
+        "creationTimeStamp": "2025-04-18T04:33:38.559Z",
+        "id": "5cbe6a66-a733-41ea-abaa-adf9d7cac7e0",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+          },
+          {
+            "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+          },
+          {
+            "href": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/5cbe6a66-a733-41ea-abaa-adf9d7cac7e0"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedTimeStamp": "2025-04-18T04:33:38.559Z",
+        "name": "ttst.sas",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/files/files/b88ff7b0-07b8-4de8-a1aa-4aac1b7c978c",
+        "version": 2
+      },
+      {
+        "added": "2025-12-10T12:02:27.081Z",
+        "contentType": "report",
+        "createdBy": "admin_aml3",
+        "creationTimeStamp": "2025-12-10T12:02:26.987Z",
+        "iconUri": "/reports/icons/report.gif",
+        "id": "91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+        "links": [
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "GET",
+            "rel": "self",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+            "method": "GET",
+            "rel": "up",
+            "type": "application/vnd.sas.content.folder",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "GET",
+            "rel": "getResource",
+            "type": "application/vnd.sas.summary",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "PUT",
+            "rel": "putResource",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "DELETE",
+            "rel": "deleteResource",
+            "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/folders/ancestors?childUri=/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+            "method": "GET",
+            "rel": "ancestors",
+            "type": "application/vnd.sas.content.folder.ancestor",
+            "uri": "/folders/ancestors?childUri=/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "PUT",
+            "rel": "update",
+            "type": "application/vnd.sas.content.folder.member",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "DELETE",
+            "rel": "delete",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3/name?value={newname}&type={newtype}",
+            "method": "PUT",
+            "rel": "validateRename",
+            "type": "application/vnd.sas.validation",
+            "uri": "/folders/commons/validations/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3/name?value={newname}&type={newtype}"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "GET",
+            "rel": "transferExport",
+            "responseType": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3",
+            "method": "PUT",
+            "rel": "transferImportUpdate",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members/91f55d6a-10fe-4443-b307-e4c10cd14bb3"
+          },
+          {
+            "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+            "method": "POST",
+            "rel": "transferImport",
+            "responseType": "application/vnd.sas.summary",
+            "type": "application/vnd.sas.transfer.object",
+            "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+          }
+        ],
+        "modifiedBy": "admin_aml3",
+        "modifiedTimeStamp": "2025-12-10T12:02:27.666Z",
+        "name": "Отчет тест витрины",
+        "parentFolderUri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21",
+        "type": "child",
+        "uri": "/reports/reports/4388d099-cbda-4c2a-842a-158056aa738c",
+        "version": 2
+      }
+    ],
+    "limit": 1000,
+    "links": [
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "GET",
+        "rel": "collection",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?followReferences=false&recursive=false&start=0&limit=1000",
+        "method": "GET",
+        "rel": "self",
+        "type": "application/vnd.sas.collection",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?followReferences=false&recursive=false&start=0&limit=1000"
+      },
+      {
+        "href": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members",
+        "method": "POST",
+        "rel": "createMember",
+        "responseType": "application/vnd.sas.content.folder.member",
+        "type": "application/vnd.sas.content.folder.member",
+        "uri": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members"
+      }
+    ],
+    "name": "members",
+    "start": 0,
+    "version": 2
+  },
+  "body_bytes": 40539,
+  "body_sha256": "7fa1ae4d3ad21b49ba4a614cc10abab0ef4bd0c04b28101c0ab98af1b42f2fd1",
+  "headers": {
+    "Cache-Control": "no-cache, no-store, max-age=0, must-revalidate",
+    "Connection": "Keep-Alive",
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+    "Content-Type": "application/json; charset=utf-8",
+    "Date": "Sat, 21 Nov 2026 11:17:18 GMT",
+    "Expires": "0",
+    "Keep-Alive": "timeout=5, max=94",
+    "Pragma": "no-cache",
+    "SAS-Service-Response-Flag": "true",
+    "Server": "Apache/2.4",
+    "Strict-Transport-Security": "max-age=31536000 ; includeSubDomains",
+    "Transfer-Encoding": "chunked",
+    "Vary": "Origin,User-Agent,Access-Control-Request-Method,Access-Control-Request-Headers",
+    "X-Content-Type-Options": "nosniff",
+    "X-XSS-Protection": "1; mode=block"
+  },
+  "request": {
+    "accept": "application/json",
+    "method": "GET",
+    "url": "/folders/folders/0b153fd2-8d1f-4769-b349-f7ff63f6ca21/members?limit=1000"
+  },
+  "status": 200
+}

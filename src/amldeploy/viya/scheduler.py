@@ -16,7 +16,6 @@ import datetime
 
 SUPPORTED_SCHEDULE_TYPES = {"minutely", "hourly", "daily"}
 
-DEFAULT_TIMEZONE = "Europe/Moscow"
 DEFAULT_DURATION = 100
 DEFAULT_RUN_AS = ""
 DEFAULT_MAX_OCCURRENCE = -1
@@ -28,10 +27,15 @@ def _today():
     return datetime.date.today().isoformat()
 
 
-def build_trigger(schedule):
+def build_trigger(schedule, default_timezone=None):
+    """timezone: schedule.timezone -> default_timezone. Обычно его уже проставил загрузчик конфига
+    (default_timezone проекта или legacy-дефолт для version 2); без timezone — ошибка, а не тихий сдвиг."""
     sched_type = schedule["type"]
     if sched_type not in SUPPORTED_SCHEDULE_TYPES:
         raise ValueError(f"тип расписания '{sched_type}' не поддерживается (только: {SUPPORTED_SCHEDULE_TYPES})")
+    timezone = schedule.get("timezone") or default_timezone
+    if not timezone:
+        raise ValueError("у расписания не задан timezone (и нет default_timezone проекта)")
 
     if sched_type == "daily":
         hours, minutes = schedule["at"].split(":")
@@ -51,7 +55,7 @@ def build_trigger(schedule):
         "hours": hours,
         "minutes": minutes,
         "duration": DEFAULT_DURATION,
-        "timezone": schedule.get("timezone", DEFAULT_TIMEZONE),
+        "timezone": timezone,
         "maxOccurrence": DEFAULT_MAX_OCCURRENCE,
     }
 

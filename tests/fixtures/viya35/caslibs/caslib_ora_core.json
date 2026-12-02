@@ -1,0 +1,72 @@
+{
+  "version": 3,
+  "name": "ORA_CORE",
+  "metadataId": "b3466e63-f91f-384b-97d9-0d9e6a51cbe2",
+  "type": "oracle",
+  "scope": "global",
+  "hidden": false,
+  "attributes": {
+    "schema": "CORE",
+    "uid": "REDACTED",
+    "path": "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=REDACTED)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=REDACTED)))",
+    "active": false,
+    "personal": false,
+    "pwd": "*****",
+    "subDirs": false
+  },
+  "links": [
+    {
+      "method": "GET",
+      "rel": "up",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.caslib"
+    },
+    {
+      "method": "GET",
+      "rel": "self",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE",
+      "type": "application/vnd.sas.cas.caslib"
+    },
+    {
+      "method": "PATCH",
+      "rel": "patch",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE",
+      "type": "application/vnd.sas.cas.caslib",
+      "responseType": "application/vnd.sas.cas.caslib"
+    },
+    {
+      "method": "DELETE",
+      "rel": "delete",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE"
+    },
+    {
+      "method": "GET",
+      "rel": "tables",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE/tables",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE/tables",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.table"
+    },
+    {
+      "method": "GET",
+      "rel": "sources",
+      "href": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE/sources",
+      "uri": "/casManagement/servers/cas-aml3-default/caslibs/ORA_CORE/sources",
+      "type": "application/vnd.sas.collection",
+      "itemType": "application/vnd.sas.cas.source.table"
+    },
+    {
+      "method": "GET",
+      "rel": "dataSource",
+      "href": "/dataSources/providers/cas/sources/cas-aml3-default~fs~ORA_CORE",
+      "uri": "/dataSources/providers/cas/sources/cas-aml3-default~fs~ORA_CORE",
+      "type": "application/vnd.sas.data.source"
+    }
+  ],
+  "transient": false
+}
